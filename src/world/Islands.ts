@@ -134,8 +134,9 @@ export function buildIslands(scene: THREE.Scene, defs: IslandDef[]): IslandVisua
     rim.position.y = 0.04;
     group.add(rim);
 
-    // Hanging rock spikes for a stronger silhouette.
-    const spikeCount = Math.round(randRange(rng, 4, 7));
+    // Hanging rock spikes for a stronger silhouette. Islands with a walkable
+    // underside stay clean so nothing pokes through the player.
+    const spikeCount = def.undersideGlow !== undefined ? 0 : Math.round(randRange(rng, 4, 7));
     for (let i = 0; i < spikeCount; i++) {
       const a = (i / spikeCount) * Math.PI * 2 + rng() * 0.8;
       const rr = def.radius * randRange(rng, 0.18, 0.52);

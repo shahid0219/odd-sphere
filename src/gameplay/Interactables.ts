@@ -93,6 +93,7 @@ export class Interactables {
   interact(item: Monolith, events: EventBus, audio: AudioEngine): void {
     item.read = true;
     events.emit('lore:show', { title: item.def.title, text: item.def.text });
+    events.emit('lore:read', { id: item.def.id });
     audio.lore();
     gsap.killTweensOf(item.runeMat.color);
     gsap.fromTo(
@@ -102,6 +103,11 @@ export class Interactables {
     );
     gsap.killTweensOf(item.halo.scale);
     gsap.fromTo(item.halo.scale, { x: 2.6, y: 2.6, z: 2.6 }, { x: 1.5, y: 1.5, z: 1.5, duration: 1.2, ease: 'power2.out' });
+  }
+
+  /** Restores which stones were already read in a saved run. */
+  restore(ids: readonly string[]): void {
+    for (const item of this.items) item.read = ids.includes(item.def.id);
   }
 
   update(dt: number, time: number): void {

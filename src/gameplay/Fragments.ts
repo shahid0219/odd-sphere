@@ -118,7 +118,7 @@ export class FragmentSystem {
     const pos = item.group.position.clone();
     this.particles.burst(pos, CRYSTAL_COLOR, 30, 3.4);
     this.audio.collect(this.collectedCount - 1);
-    this.events.emit('fragment:collected', { count: this.collectedCount, total: this.items.length });
+    this.events.emit('fragment:collected', { id: item.def.id, count: this.collectedCount, total: this.items.length });
 
     gsap.killTweensOf([item.group.scale, item.group.position, item.group.rotation]);
     gsap.to(item.group.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 0.38, ease: 'back.in(2)' });
@@ -127,6 +127,29 @@ export class FragmentSystem {
     gsap.delayedCall(0.42, () => {
       item.group.visible = false;
     });
+  }
+
+  /** Marks saved fragments as already collected (no effects, no events). */
+  restore(ids: readonly number[]): void {
+    this.collectedCount = 0;
+    for (const item of this.items) {
+      const collected = ids.includes(item.def.id);
+      item.collected = collected;
+      item.group.visible = !collected;
+      if (collected) this.collectedCount++;
+    }
+  }
+
+  /** The next fragment in the curated route (lowest id still uncollected), or null. */
+  nextUncollected(): FragmentDef | null {
+    for (const item of this.items) {
+      if (!item.collected) return item.def;
+    }
+    return null;
+  }
+
+  get collectedIds(): number[] {
+    return this.items.filter((item) => item.collected).map((item) => item.def.id);
   }
 
   /** Debug / test helper: collects every remaining fragment through the normal path. */

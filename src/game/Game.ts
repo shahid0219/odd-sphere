@@ -1,6 +1,18 @@
 import * as THREE from 'three';
-import { EventBus, type PromptInfo } from './EventBus';
-import { EXCLUSIONS, FRAGMENTS, ISLANDS, MONOLITHS, PORTAL, START, type QualityTier } from './config';
+import { EventBus, type ObjectiveInfo, type PromptInfo } from './EventBus';
+import {
+  CHECKPOINTS,
+  EXCLUSIONS,
+  FRAGMENTS,
+  ISLANDS,
+  MONOLITHS,
+  PORTAL,
+  START,
+  STAND_HEIGHT,
+  islandName,
+  type QualityTier,
+} from './config';
+import { SaveStore } from './SaveStore';
 import { Renderer, detectQuality } from '../core/Renderer';
 import { Input } from '../core/Input';
 import { AudioEngine } from '../core/Audio';
@@ -15,6 +27,8 @@ import { CameraRig } from '../player/CameraRig';
 import { FragmentSystem } from '../gameplay/Fragments';
 import { Portal, type PortalStatus } from '../gameplay/Portal';
 import { Interactables } from '../gameplay/Interactables';
+import { Checkpoints } from '../gameplay/Checkpoints';
+import { Wayfinder } from '../gameplay/Wayfinder';
 import { HUD } from '../ui/HUD';
 import { Screens } from '../ui/Screens';
 import { TouchControls } from '../ui/TouchControls';
@@ -26,9 +40,13 @@ export interface GameSnapshot {
   time: number;
   fragments: number;
   total: number;
+  collectedIds: number[];
   portalActive: boolean;
   portalActivation: number;
   completedOnce: boolean;
+  checkpoint: string;
+  checkpoints: string[];
+  objective: ObjectiveInfo | null;
   player: {
     x: number;
     y: number;
@@ -79,6 +97,9 @@ export class Game {
   private portal!: Portal;
   private fragments!: FragmentSystem;
   private interactables!: Interactables;
+  private checkpoints!: Checkpoints;
+  private wayfinder!: Wayfinder;
+  private save!: SaveStore;
   private player!: Player;
   private playerModel!: PlayerModel;
   private cameraRig!: CameraRig;
@@ -98,8 +119,15 @@ export class Game {
   private lastMoveDir = new THREE.Vector3();
   private lockHintShown = false;
   private fps = 60;
-  private tutorial = { firstFragment: false, firstFlip: false };
+  private tutorial = { firstFragment: false, firstFlip: false, firstAutoRevert: false, firstLiftHint: false };
   private timers: number[] = [];
+  private queueJump = false;
+  private queueFlip = false;
+  private welcomeText: string | null = null;
+
+  private objectiveKey = '';
+  private objectiveTimer = 0;
+  private objectiveInfo: ObjectiveInfo | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {}
 
@@ -113,21 +141,24 @@ export class Game {
     this.sky = new Sky();
     this.scene.add(this.sky.group);
 
-    onProgress(0.22, 'Waking the islands');
+    onProgress(0.18, 'Waking the islands');
+    this.save = new SaveStore();
     this.physics = await Physics.create();
     buildIslands(this.scene, ISLANDS);
     for (const def of ISLANDS) {
       this.physics.addFixedCylinder(def.x, def.y - def.depth / 2, def.z, def.depth / 2, def.radius * 0.96);
     }
 
-    onProgress(0.44, 'Scattering the light');
+    onProgress(0.40, 'Scattering the light');
     this.particles = new Particles(this.scene);
     this.props = new Props(this.scene, ISLANDS, EXCLUSIONS, this.audio, this.quality === 'high');
     this.portal = new Portal(this.scene, this.physics, this.events, this.audio);
     this.fragments = new FragmentSystem(this.scene, FRAGMENTS, this.events, this.particles, this.audio);
     this.interactables = new Interactables(this.scene, this.physics, MONOLITHS);
+    this.checkpoints = new Checkpoints(this.scene, this.events, this.audio, CHECKPOINTS, this.save.checkpoints);
+    this.wayfinder = new Wayfinder(this.scene);
 
-    onProgress(0.66, 'Finding the wanderer');
+    onProgress(0.62, 'Finding the wanderer');
     this.player = new Player(this.physics, this.events, this.audio);
     this.playerModel = new PlayerModel(this.scene);
     this.cameraRig = new CameraRig(this.camera, this.physics);
@@ -145,6 +176,7 @@ export class Game {
     this.hud = new HUD(this.events, this.input, this.audio, this.screens, FRAGMENTS.length, this.isTouch);
     this.touch = new TouchControls(this.input, this.events);
     this.wireEvents();
+    this.restoreRun();
 
     this.resize();
     window.addEventListener('resize', this.resize);
@@ -162,27 +194,81 @@ export class Game {
     this.screens.showIntro();
   }
 
+  /** Applies saved progress (fragments, checkpoints, lore) to the fresh world. */
+  private restoreRun(): void {
+    this.fragments.restore(this.save.fragments);
+    this.interactables.restore(this.save.lore);
+    this.portal.setProgress(this.fragments.collectedCount);
+    if (this.fragments.collectedCount === this.fragments.total) this.portal.awaken(true);
+
+    // A run saved beyond the first island resumes at its latest checkpoint.
+    // Fresh runs always wake at the original spawn point.
+    const savedCheckpoint = this.save.lastCheckpoint ? this.checkpoints.get(this.save.lastCheckpoint) : null;
+    if (savedCheckpoint && savedCheckpoint.id !== 'threshold') {
+      this.player.setRespawnPoint(savedCheckpoint.x, savedCheckpoint.y + STAND_HEIGHT, savedCheckpoint.z, savedCheckpoint.name);
+      this.player.teleport(savedCheckpoint.x, savedCheckpoint.y + STAND_HEIGHT, savedCheckpoint.z);
+      this.welcomeText =
+        this.fragments.remaining === 0
+          ? `Welcome back. You resume at ${savedCheckpoint.name}. The portal is awake.`
+          : `Welcome back. You resume at ${savedCheckpoint.name}. ${this.fragments.remaining} fragment${this.fragments.remaining === 1 ? '' : 's'} remain.`;
+    }
+  }
+
   private wireEvents(): void {
-    this.events.on('fragment:collected', ({ count, total }) => {
+    this.events.on('fragment:collected', ({ id, count, total }) => {
+      this.save.saveFragment(id);
       this.portal.setProgress(count);
       if (count === 1 && !this.tutorial.firstFragment) {
         this.tutorial.firstFragment = true;
-        this.toastLater(this.isTouch ? 'Gravity is a choice here. Tap Flip to invert it.' : 'Gravity is a choice here. Press Q to invert it.', 1500);
+        this.toastLater(
+          this.isTouch ? 'Gravity is a choice here. Tap Flip to invert it.' : 'Gravity is a choice here. Press Q to invert it.',
+          1600,
+        );
+      }
+      if (id === 3) {
+        this.toastLater(
+          'The Watcher has a roof too. Flip from open ground beside it and hold forward — the sky sets you down on top.',
+          1900,
+        );
       }
       if (count === total) {
         this.portal.awaken();
         return;
       }
-      if (count === 4) this.events.emit('toast', { text: 'Something stirs on The Veil…', tone: 'info' });
+      if (count === 4) this.events.emit('toast', { text: 'Half the ring is lit. Four fragments remain.', tone: 'info' });
     });
 
-    this.events.on('gravity:changed', ({ inverted }) => {
+    this.events.on('checkpoint:activated', ({ id, name }) => {
+      this.save.saveCheckpoint(id);
+      const def = this.checkpoints.get(id);
+      if (def) this.player.setRespawnPoint(def.x, def.y + STAND_HEIGHT, def.z, def.name);
+      if (this.state !== 'playing') return;
+      this.events.emit('toast', { text: `Checkpoint saved · ${name}`, tone: 'good' });
+      if (id === 'garden' && !this.tutorial.firstLiftHint) {
+        this.tutorial.firstLiftHint = true;
+        this.toastLater(
+          'To reach The Veil: stand by this beacon, face it, flip gravity and hold forward. The sky sets you down on its roof.',
+          1900,
+        );
+      }
+    });
+
+    this.events.on('lore:read', ({ id }) => this.save.saveLore(id));
+
+    this.events.on('gravity:changed', ({ inverted, automatic }) => {
+      if (automatic) {
+        if (!this.tutorial.firstAutoRevert) {
+          this.tutorial.firstAutoRevert = true;
+          this.events.emit('toast', { text: 'The sky pushes you back down. Steer over an island to land.', tone: 'info' });
+        }
+        return;
+      }
       if (inverted && !this.tutorial.firstFlip) {
         this.tutorial.firstFlip = true;
         this.toastLater(
           this.isTouch
-            ? 'You fall upward. Land under an island, or flip back above its top.'
-            : 'You fall upward. Land under an island, or press Q again above its top.',
+            ? 'You fall upward. Land under an island, or rise above a high island and tap Flip again.'
+            : 'You fall upward. Land under an island, or rise above a high island and press Q again.',
           900,
         );
       }
@@ -200,10 +286,11 @@ export class Game {
       this.playerModel.land(Math.min(1, impact / 16));
     });
 
-    this.events.on('player:respawned', () => {
+    this.events.on('player:respawned', ({ label }) => {
+      this.cameraRig.snap();
       this.cameraRig.kick(0.05);
       this.screens.flash();
-      this.events.emit('toast', { text: 'The sphere returns you to solid ground.', tone: 'warn' });
+      this.events.emit('toast', { text: `The sphere returns you to ${label}.`, tone: 'warn' });
     });
   }
 
@@ -247,18 +334,27 @@ export class Game {
     this.cameraRig.resetView(START.yaw, START.pitch);
     this.cameraRig.snap();
     this.input.enabled = true;
+    this.hud.setFragments(this.fragments.collectedCount);
     this.playTime = 0;
     this.accumulator = 0;
+    this.queueJump = false;
+    this.queueFlip = false;
+    this.objectiveKey = '';
+    this.objectiveTimer = 0;
     this.events.emit('game:started', {});
-    this.toastLater('Recover the eight energy fragments.', 800);
+    this.toastLater(this.welcomeText ?? 'Recover the eight energy fragments. Follow the beam of light.', 700);
+    this.welcomeText = null;
   }
 
   private complete(): void {
     if (this.state !== 'playing') return;
     this.state = 'complete';
+    this.queueJump = false;
+    this.queueFlip = false;
     this.audio.complete();
     this.input.exitPointerLock();
     this.setPrompt(null);
+    this.wayfinder.hide();
     this.events.emit('hud:visible', { visible: false });
     this.cameraRig.setCinematicFocus(this.portal.ringCenter);
     this.cameraRig.setMode('cinematic');
@@ -277,27 +373,39 @@ export class Game {
     if (this.state !== 'complete') return;
     this.audio.uiClick();
     this.state = 'playing';
+    this.queueJump = false;
+    this.queueFlip = false;
     this.screens.hideComplete();
     this.events.emit('hud:visible', { visible: true });
     this.cameraRig.setMode('follow');
     this.cameraRig.snap();
+    this.objectiveKey = '';
+    this.objectiveTimer = 0;
     if (!this.isTouch) this.input.requestPointerLock();
     this.events.emit('toast', { text: 'The sphere is open. Wander freely.', tone: 'good' });
   }
 
-  /** "Begin again" on the completion screen. */
+  /** "Begin again" on the completion screen: clears all saved progress. */
   restart(): void {
     if (this.state !== 'complete') return;
     this.audio.uiClick();
+    this.save.clear();
     this.fragments.reset();
     this.portal.reset();
     this.interactables.reset();
+    this.checkpoints.reset();
     this.player.reset();
+    this.tutorial = { firstFragment: false, firstFlip: false, firstAutoRevert: false, firstLiftHint: true };
     this.cameraRig.resetView(START.yaw, START.pitch);
     this.cameraRig.setMode('follow');
     this.cameraRig.snap();
+    this.hud.setFragments(0);
     this.playTime = 0;
     this.accumulator = 0;
+    this.queueJump = false;
+    this.queueFlip = false;
+    this.objectiveKey = '';
+    this.objectiveTimer = 0;
     this.setPrompt(null);
     this.state = 'playing';
     this.screens.hideComplete();
@@ -312,7 +420,11 @@ export class Game {
 
   private setPrompt(next: PromptInfo | null): void {
     const prev = this.prompt;
-    if ((prev?.key ?? '') === (next?.key ?? '') && (prev?.label ?? '') === (next?.label ?? '') && (prev?.action ?? '') === (next?.action ?? '')) {
+    if (
+      (prev?.key ?? '') === (next?.key ?? '') &&
+      (prev?.label ?? '') === (next?.label ?? '') &&
+      (prev?.action ?? '') === (next?.action ?? '')
+    ) {
       return;
     }
     this.prompt = next;
@@ -336,7 +448,7 @@ export class Game {
         const rem = this.fragments.remaining;
         this.setPrompt({
           key: '',
-          label: `The portal sleeps — ${rem} fragment${rem === 1 ? '' : 's'} remain`,
+          label: `The portal sleeps — ${rem} fragment${rem === 1 ? ' remains' : 's remain'}`,
           action: 'info',
         });
       }
@@ -356,10 +468,82 @@ export class Game {
     if (!this.portal.active && this.player.pos.distanceTo(portalBase) < 6.5) {
       const rem = this.fragments.remaining;
       this.events.emit('toast', {
-        text: `The portal sleeps. ${rem} fragment${rem === 1 ? '' : 's'} still scattered.`,
+        text: `The portal sleeps. ${rem} fragment${rem === 1 ? ' is' : 's are'} still scattered.`,
         tone: 'warn',
       });
     }
+  }
+
+  // --------------------------------------------------------- objective ----
+
+  /** Points at the next fragment in the route, or the portal once all are found. */
+  private updateObjective(dt: number, force = false): void {
+    const frag = this.fragments.nextUncollected();
+    let key: string;
+    let label: string;
+    let target: string;
+    let tx: number;
+    let ty: number;
+    let tz: number;
+    let beamBaseY: number;
+    let portal = false;
+
+    if (frag) {
+      key = `fragment:${frag.id}`;
+      label = 'Next fragment';
+      const name = islandName(frag.island);
+      if (frag.underside) target = `${name} · underside`;
+      else if (frag.island === 'veil' || frag.island === 'watcher') target = `${name} · top`;
+      else target = name;
+      tx = frag.x;
+      ty = frag.y;
+      tz = frag.z;
+      beamBaseY = frag.y - 0.55;
+    } else {
+      key = 'portal';
+      label = this.portal.active ? 'Step through' : 'Portal';
+      target = 'The Veil';
+      portal = true;
+      tx = PORTAL.x;
+      ty = PORTAL.y + STAND_HEIGHT;
+      tz = PORTAL.z;
+      beamBaseY = PORTAL.y + 0.45;
+    }
+
+    if (key !== this.objectiveKey) {
+      this.objectiveKey = key;
+      this.objectiveTimer = 0;
+      const color = portal ? new THREE.Color(1.5, 1.0, 0.42) : new THREE.Color(0.32, 1.35, 1.6);
+      this.wayfinder.setTarget(tx, tz, color, beamBaseY);
+    }
+
+    this.objectiveTimer -= dt;
+    if (this.objectiveTimer > 0 && !force) return;
+    this.objectiveTimer = 0.08;
+
+    const dx = tx - this.player.pos.x;
+    const dz = tz - this.player.pos.z;
+    const dist = Math.hypot(dx, dz);
+    const len = Math.max(0.0001, dist);
+    const dirX = dx / len;
+    const dirZ = dz / len;
+    const yaw = this.cameraRig.yaw;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    const bearing = Math.atan2(dirX * rx + dirZ * rz, dirX * fx + dirZ * fz);
+    const info: ObjectiveInfo = {
+      label,
+      target,
+      distance: Math.round(dist),
+      bearing,
+      roll: Math.PI * this.player.flipT,
+      portal,
+    };
+    this.objectiveInfo = info;
+    if (this.state === 'playing') this.events.emit('objective:update', info);
+    void ty;
   }
 
   // -------------------------------------------------------------- loop ----
@@ -380,8 +564,11 @@ export class Game {
       this.playTime += dt;
       this.accumulator += dt;
 
-      const wantJump = this.input.wasPressed('Space');
-      const wantFlip = this.input.wasPressed('KeyQ') || this.input.wasPressed('KeyF');
+      // Latch one-shot presses so they survive frames with no physics step.
+      if (this.input.wasPressed('Space')) this.queueJump = true;
+      if (this.input.wasPressed('KeyQ') || this.input.wasPressed('KeyF')) this.queueFlip = true;
+      const jumpHeld = this.input.isDown('Space');
+
       const move = this.input.getMove();
       const yaw = this.cameraRig.yaw;
       const fx = -Math.sin(yaw);
@@ -401,13 +588,18 @@ export class Game {
 
       let steps = 0;
       while (this.accumulator >= this.fixedDt && steps < 4) {
+        const stepJump = this.queueJump && steps === 0;
+        const stepFlip = this.queueFlip && steps === 0;
         this.player.update(this.fixedDt, {
           moveX: mx,
           moveZ: mz,
-          jump: wantJump && steps === 0,
-          flip: wantFlip && steps === 0,
+          jump: stepJump,
+          jumpHeld,
+          flip: stepFlip,
           sprint,
         });
+        if (stepJump) this.queueJump = false;
+        if (stepFlip) this.queueFlip = false;
         this.physics.step(this.fixedDt);
         this.accumulator -= this.fixedDt;
         steps++;
@@ -417,18 +609,22 @@ export class Game {
       this.player.updateVisual(dt);
       this.fragments.update(dt, time, this.player.pos);
       portalStatus = this.portal.update(dt, time, this.player.pos);
+      this.checkpoints.update(dt, time, this.player.pos, this.player.grounded, this.player.inverted);
       this.updatePrompts(portalStatus);
       if (this.input.wasPressed('KeyE')) this.tryInteract();
       this.props.update(dt, time, this.player.pos);
       this.audio.update(dt, this.player.inverted, portalStatus === 'near' ? 1 : 0);
+      if (this.state === 'playing') this.updateObjective(dt);
     } else {
       this.player.updateVisual(dt);
       this.fragments.update(dt, time, null);
       portalStatus = this.portal.update(dt, time, null);
+      this.checkpoints.update(dt, time, null, false, false);
       this.props.update(dt, time, this.player.pos);
       this.updatePrompts(portalStatus);
     }
 
+    this.wayfinder.update(dt, time);
     this.particles.update(dt, time);
     this.playerModel.update(dt, {
       pos: this.player.pos,
@@ -460,9 +656,13 @@ export class Game {
       time: this.playTime,
       fragments: this.fragments.collectedCount,
       total: this.fragments.total,
+      collectedIds: this.fragments.collectedIds,
       portalActive: this.portal.active,
       portalActivation: this.portal.active ? 1 : 0,
       completedOnce: this.state === 'complete',
+      checkpoint: this.player.respawnName,
+      checkpoints: this.checkpoints.activeIds,
+      objective: this.objectiveInfo,
       player: {
         x: this.player.pos.x,
         y: this.player.pos.y,
@@ -513,6 +713,10 @@ export class Game {
 
   debugCollectAll(): void {
     this.fragments.collectAll();
+  }
+
+  debugRespawn(): void {
+    this.player.respawn();
   }
 
   dispose(): void {

@@ -294,6 +294,12 @@ export class AudioEngine {
     this.noiseBurst({ dur: 0.35, gain: 0.04, freq: 600, q: 0.6 });
   }
 
+  checkpoint(): void {
+    this.tone({ freq: 659.25, dur: 0.5, gain: 0.09, type: 'sine' });
+    this.tone({ freq: 987.77, dur: 0.7, gain: 0.07, type: 'sine', delay: 0.09 });
+    this.tone({ freq: 1318.51, dur: 0.9, gain: 0.04, type: 'triangle', delay: 0.18 });
+  }
+
   uiClick(): void {
     this.tone({ freq: 660, dur: 0.08, gain: 0.05, type: 'sine' });
     this.tone({ freq: 990, dur: 0.1, gain: 0.03, type: 'sine', delay: 0.03 });

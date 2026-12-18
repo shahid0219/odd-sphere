@@ -28,6 +28,7 @@ if (!(canvas instanceof HTMLCanvasElement)) {
     flip: () => game.debugFlip(),
     interact: () => game.debugInteract(),
     collectAll: () => game.debugCollectAll(),
+    respawn: () => game.debugRespawn(),
     enter: () => game.enter(),
     continue: () => game.continueExploring(),
     restart: () => game.restart(),

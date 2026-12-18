@@ -59,6 +59,7 @@ export class TouchControls {
     this.lookId = null;
     this.knob.style.transform = 'translate(0px, 0px)';
     this.input.setVirtualMove(0, 0, false);
+    for (const code of ['Space', 'KeyQ', 'KeyE']) this.input.setVirtualDown(code, false);
   }
 
   private bindButton(btn: HTMLButtonElement, code: string): void {
@@ -72,15 +73,20 @@ export class TouchControls {
         // ignore
       }
       this.input.pressVirtual(code);
+      this.input.setVirtualDown(code, true);
       if (typeof navigator.vibrate === 'function') navigator.vibrate(8);
     });
     const release = (e: Event): void => {
       e.preventDefault();
       btn.classList.remove('pressed');
+      this.input.setVirtualDown(code, false);
     };
     btn.addEventListener('pointerup', release);
     btn.addEventListener('pointercancel', release);
-    btn.addEventListener('lostpointercapture', () => btn.classList.remove('pressed'));
+    btn.addEventListener('lostpointercapture', () => {
+      btn.classList.remove('pressed');
+      this.input.setVirtualDown(code, false);
+    });
   }
 
   private bindJoystick(): void {

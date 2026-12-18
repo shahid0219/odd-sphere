@@ -109,7 +109,7 @@ export class Portal {
       depthWrite: false,
       fog: false,
     });
-    const inlay = new THREE.Mesh(new THREE.TorusGeometry(2.55, 0.035, 6, 64), inlayMat);
+    const inlay = new THREE.Mesh(new THREE.TorusGeometry(PORTAL.daisRadius - 0.4, 0.035, 6, 64), inlayMat);
     inlay.rotation.x = Math.PI / 2;
     inlay.position.y = PORTAL.daisHeight + 0.012;
     this.group.add(inlay);
@@ -227,11 +227,17 @@ export class Portal {
     });
   }
 
-  /** Called when the eighth fragment is recovered. */
-  awaken(): void {
+  /** Called when the eighth fragment is recovered. Silent restores a saved run. */
+  awaken(silent = false): void {
     if (this.active) return;
     this.active = true;
     this.beam.visible = true;
+    if (silent) {
+      this.activation = 1;
+      this.spinSpeed = 1.15;
+      this.updateGlyphs();
+      return;
+    }
     gsap.killTweensOf(this);
     gsap.to(this, { activation: 1, duration: 2.6, ease: 'power2.inOut' });
     gsap.to(this, { spinSpeed: 1.15, duration: 2.6, ease: 'power2.inOut' });

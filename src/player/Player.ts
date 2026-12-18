@@ -10,7 +10,10 @@ export interface PlayerCommand {
   /** Desired horizontal movement direction in world space (length ≤ 1). */
   moveX: number;
   moveZ: number;
+  /** Jump pressed this step (buffered for a short time). */
   jump: boolean;
+  /** Jump still held (longer hold = higher jump). */
+  jumpHeld: boolean;
   flip: boolean;
   sprint: boolean;
 }
@@ -18,9 +21,10 @@ export interface PlayerCommand {
 /**
  * Kinematic character controller powered by Rapier.
  *
- * Gravity polarity: the wanderer can invert their personal gravity. Normal
- * gravity pulls them down onto island tops; inverted gravity pulls them up
- * onto island undersides (or lets them rise past a top and flip back down).
+ * Movement is built to feel generous: coyote time, jump buffering, variable
+ * jump height, strong air control and snappy falls. Gravity polarity can be
+ * inverted: normal gravity lands on island tops, inverted gravity pulls the
+ * wanderer up onto island undersides or over the top of a high island.
  */
 export class Player {
   readonly pos = new THREE.Vector3(START.x, START.y, START.z);
@@ -36,10 +40,12 @@ export class Player {
   private controller: RAPIER.KinematicCharacterController;
   private flipCooldown = 0;
   private ungroundTimer = 0;
-  private lastSafe = new THREE.Vector3(START.x, START.y, START.z);
-  private safeTimer = 0;
+  private coyoteTimer = 0;
+  private jumpBufferTimer = 0;
+  private jumpAge = 0;
+  private respawnPoint = new THREE.Vector3(START.x, START.y, START.z);
+  private respawnLabel = 'Threshold Isle';
   private prevGrounded = false;
-  private prevVelY = 0;
 
   constructor(
     physics: Physics,
@@ -55,9 +61,9 @@ export class Player {
     );
     this.controller = physics.world.createCharacterController(0.02);
     this.controller.setUp({ x: 0, y: 1, z: 0 });
-    this.controller.enableAutostep(0.38, 0.2, true);
+    this.controller.enableAutostep(0.42, 0.22, true);
     this.controller.enableSnapToGround(0.35);
-    this.controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
+    this.controller.setMaxSlopeClimbAngle((52 * Math.PI) / 180);
     this.controller.setMinSlopeSlideAngle((35 * Math.PI) / 180);
     this.controller.setApplyImpulsesToDynamicBodies(false);
     this.controller.setCharacterMass(70);
@@ -67,46 +73,67 @@ export class Player {
     return this.inverted ? -1 : 1;
   }
 
+  get respawnName(): string {
+    return this.respawnLabel;
+  }
+
   /** One fixed physics step. */
   update(dt: number, cmd: PlayerCommand): void {
     this.flipCooldown = Math.max(0, this.flipCooldown - dt);
     this.ungroundTimer = Math.max(0, this.ungroundTimer - dt);
+    this.jumpAge += dt;
 
-    if (cmd.flip && this.flipCooldown <= 0) this.toggleInverted();
+    if (cmd.flip && this.flipCooldown <= 0) this.setInverted(!this.inverted);
 
     const upSign = this.upSign;
-    const gravity = this.inverted ? PLAYER.invertedGravity : PLAYER.gravity;
     // The character controller's "up" must follow gravity so that ground
     // detection, snapping and autostep work on island undersides too.
     this.controller.setUp({ x: 0, y: upSign, z: 0 });
 
-    // Horizontal velocity.
+    // Horizontal velocity: quick on the ground, still responsive in the air.
     const speed = cmd.sprint ? PLAYER.sprintSpeed : PLAYER.moveSpeed;
     const accel = (this.grounded ? PLAYER.groundAccel : PLAYER.airAccel) * dt;
     this.vel.x = moveToward(this.vel.x, cmd.moveX * speed, accel);
     this.vel.z = moveToward(this.vel.z, cmd.moveZ * speed, accel);
 
-    // Vertical velocity (gravity along the current up axis).
-    this.vel.y -= gravity * upSign * dt;
-    if (this.inverted) this.vel.y = Math.min(this.vel.y, PLAYER.maxRise);
-    else this.vel.y = Math.max(this.vel.y, -PLAYER.maxFall);
+    // Coyote time + jump buffering.
+    if (this.grounded) this.coyoteTimer = PLAYER.coyoteTime;
+    else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    if (cmd.jump) this.jumpBufferTimer = PLAYER.jumpBuffer;
+    else this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
 
     let jumped = false;
-    if (cmd.jump && this.grounded) {
+    if (this.jumpBufferTimer > 0 && (this.grounded || this.coyoteTimer > 0)) {
       this.vel.y = PLAYER.jumpSpeed * upSign;
       this.grounded = false;
+      this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
       this.ungroundTimer = 0.12;
+      this.jumpAge = 0;
       jumped = true;
       this.events.emit('player:jumped', {});
       this.audio.jump();
     }
 
-    // Moving away from the ground (jumping, or rising after a flip) must not
-    // be pulled back by snap-to-ground.
+    // Vertical velocity along the current gravity axis.
+    const falling = this.vel.y * upSign < 0;
+    let gravity: number;
+    if (this.inverted) gravity = PLAYER.invertedGravity;
+    else if (falling) gravity = PLAYER.fallGravity;
+    else if (!cmd.jumpHeld && this.jumpAge > PLAYER.jumpCutMinTime) gravity = PLAYER.jumpCutGravity;
+    else gravity = PLAYER.gravity;
+    this.vel.y -= gravity * upSign * dt;
+
+    if (this.inverted) this.vel.y = Math.min(this.vel.y, PLAYER.maxRise);
+    else this.vel.y = Math.max(this.vel.y, -PLAYER.maxFall);
+
+    // Moving away from the current ground (jumping, or rising after a flip)
+    // must not be pulled back by snap-to-ground.
     const movingAway = this.vel.y * upSign > 0.05;
     if (movingAway) this.controller.disableSnapToGround();
     else this.controller.enableSnapToGround(0.35);
 
+    const velBefore = this.vel.y;
     const desired = { x: this.vel.x * dt, y: this.vel.y * dt, z: this.vel.z * dt };
     this.controller.computeColliderMovement(this.collider, desired);
     const mv = this.controller.computedMovement();
@@ -115,9 +142,11 @@ export class Player {
     this.pos.z += mv.z;
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
 
-    const velBefore = this.vel.y;
     this.grounded = !jumped && !movingAway && this.ungroundTimer <= 0 && this.controller.computedGrounded();
-    if (this.grounded && this.vel.y * upSign < 0) this.vel.y = 0;
+    if (this.grounded) {
+      if (this.vel.y * upSign < 0) this.vel.y = 0;
+      this.jumpAge = 0;
+    }
 
     // Landing feedback.
     if (this.grounded && !this.prevGrounded && !jumped) {
@@ -128,66 +157,66 @@ export class Player {
       }
     }
     this.prevGrounded = this.grounded;
-    this.prevVelY = velBefore;
 
-    // Inverted flight auto-reverts near the ceiling of the play space.
+    // Inverted flight auto-reverts at the top of the play space so nobody can
+    // drift away forever. The wanderer then falls back down under control.
     if (this.inverted && !this.grounded && this.pos.y > PLAYER.maxAltitude) {
-      this.setInverted(false);
+      this.setInverted(false, false, true);
     }
 
-    // Remember the last stable ground under normal gravity.
-    if (this.grounded && !this.inverted) {
-      this.safeTimer += dt;
-      if (this.safeTimer > PLAYER.safeDelay) {
-        this.lastSafe.set(this.pos.x, this.pos.y + 0.05, this.pos.z);
-      }
-    } else {
-      this.safeTimer = 0;
-    }
-
-    // Fell into the void: return to the last safe ground.
+    // Fell into the void: return to the last activated checkpoint.
     if (this.pos.y < PLAYER.voidY) this.respawn();
   }
 
   /** Smoothed flip value for visuals; call once per rendered frame. */
   updateVisual(dt: number): void {
-    this.flipT = damp(this.flipT, this.inverted ? 1 : 0, 7, dt);
+    this.flipT = damp(this.flipT, this.inverted ? 1 : 0, 9, dt);
   }
 
   toggleInverted(): void {
     this.setInverted(!this.inverted);
   }
 
-  setInverted(value: boolean, silent = false): void {
+  setInverted(value: boolean, silent = false, automatic = false): void {
     if (this.inverted === value) return;
     this.inverted = value;
     this.flipCooldown = PLAYER.flipCooldown;
     // Kick toward the new ground: up when inverting, down when restoring.
     this.vel.y = PLAYER.flipKick * (value ? 1 : -1);
     this.grounded = false;
+    this.prevGrounded = false;
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
     this.ungroundTimer = 0.08;
     if (!silent) {
       this.flipCount++;
-      this.events.emit('gravity:changed', { inverted: value });
+      this.events.emit('gravity:changed', { inverted: value, automatic });
       this.audio.flip(value);
     }
   }
 
+  /** Sets where the player returns after falling into the void. */
+  setRespawnPoint(x: number, y: number, z: number, label: string): void {
+    this.respawnPoint.set(x, y, z);
+    this.respawnLabel = label;
+  }
+
   respawn(): void {
-    this.pos.copy(this.lastSafe);
+    const wasInverted = this.inverted;
+    this.pos.copy(this.respawnPoint);
     this.vel.set(0, 0, 0);
-    if (this.inverted) {
-      this.inverted = false;
-      this.events.emit('gravity:changed', { inverted: false });
-    }
+    this.inverted = false;
     this.body.setTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z }, true);
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
     this.grounded = false;
     this.prevGrounded = false;
     this.ungroundTimer = 0.1;
     this.flipCooldown = 0.3;
-    this.safeTimer = 0;
-    this.events.emit('player:respawned', {});
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.jumpAge = 0;
+    if (wasInverted) this.events.emit('gravity:changed', { inverted: false });
+    this.events.emit('player:respawned', { label: this.respawnLabel });
     this.audio.respawn();
   }
 
@@ -199,7 +228,9 @@ export class Player {
     this.grounded = false;
     this.prevGrounded = false;
     this.ungroundTimer = 0.1;
-    this.safeTimer = 0;
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.jumpAge = 0;
   }
 
   reset(): void {
@@ -207,13 +238,9 @@ export class Player {
     this.flipT = 0;
     this.flipCount = 0;
     this.flipCooldown = 0.3;
-    this.lastSafe.set(START.x, START.y, START.z);
+    this.respawnPoint.set(START.x, START.y, START.z);
+    this.respawnLabel = 'Threshold Isle';
     this.teleport(START.x, START.y, START.z);
     this.events.emit('gravity:changed', { inverted: false });
-  }
-
-  /** Last recorded vertical speed before ground contact (for diagnostics). */
-  get lastImpactSpeed(): number {
-    return Math.abs(this.prevVelY);
   }
 }

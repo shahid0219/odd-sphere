@@ -35,7 +35,7 @@
           <p class="tagline reveal">The sky forgot which way is down.</p>
           <p class="lede reveal">
             Eight energy fragments lie scattered across the floating isles. Recover them, wake the ancient portal on
-            The Veil, and step through.
+            The Veil, and step through. Light the beacons to save your place. Collected fragments stay with you.
           </p>
 
           <div class="controls-grid controls-desktop reveal" aria-label="Controls">
@@ -68,6 +68,14 @@
               <span class="label">Energy fragments</span>
               <span class="count"><b id="frag-count">0</b><i>/</i><span id="frag-total">8</span></span>
               <div class="pips" id="frag-pips" aria-hidden="true"></div>
+            </div>
+            <div class="objective" id="objective" aria-live="polite">
+              <span class="obj-arrow" id="obj-arrow" aria-hidden="true">▲</span>
+              <span class="obj-copy">
+                <span class="obj-label" id="obj-label">Next fragment</span>
+                <b class="obj-target" id="obj-target">—</b>
+              </span>
+              <span class="obj-dist" id="obj-dist">0 m</span>
             </div>
           </div>
           <div class="hud-right">
@@ -137,8 +145,12 @@
           <li><kbd>Esc</kbd> Release the mouse</li>
         </ul>
         <p class="help-note">
-          Inverted, you land on the underside of islands. Flip back above an island's top to drop onto it. Fall into
-          the void and the sphere returns you to solid ground.
+          Inverted, you land on the underside of islands. Flip back above an island's top to drop onto it. Rising
+          inverted stops at the top of the sky and sets you down again.
+        </p>
+        <p class="help-note">
+          Lit beacons are checkpoints. If you fall into the void, you return to the last beacon you lit. Fragments,
+          beacons and stones are saved in this browser.
         </p>
         <p class="help-note touch-note">On touch screens: left stick to move, drag the right side to look, and use the buttons to jump, flip and listen.</p>
       </aside>
@@ -158,7 +170,7 @@
           </div>
           <div class="complete-actions reveal">
             <button id="btn-continue" class="btn primary" type="button">Keep exploring</button>
-            <button id="btn-restart" class="btn ghost" type="button">Begin again</button>
+            <button id="btn-restart" class="btn ghost" type="button" title="Clears saved progress">Begin again</button>
           </div>
         </div>
       </section>

@@ -10,13 +10,18 @@ function must<T extends HTMLElement>(selector: string): T {
   return el;
 }
 
-/** In-game heads-up display: fragments, gravity state, prompts, toasts and lore. */
+/** In-game heads-up display: fragments, objective compass, gravity, prompts, toasts and lore. */
 export class HUD {
   private root = must('#hud');
   private fragCount = must('#frag-count');
   private pipsEl = must('#frag-pips');
   private gravityPill = must('#gravity-pill');
   private gravityText = must('#gravity-text');
+  private objectiveEl = must('#objective');
+  private objectiveLabel = must('#obj-label');
+  private objectiveTarget = must('#obj-target');
+  private objectiveDist = must('#obj-dist');
+  private objectiveArrow = must('#obj-arrow');
   private promptEl = must('#prompt');
   private promptKey = must('#prompt-key');
   private promptLabel = must('#prompt-label');
@@ -74,15 +79,13 @@ export class HUD {
       }
     });
     this.events.on('game:restarted', () => {
-      this.fragCount.textContent = '0';
-      for (const p of this.pips) p.classList.remove('lit');
+      this.setFragments(0);
       this.setGravity(false, false);
       this.hideLore();
       gsap.fromTo(this.fragCount, { scale: 1.4 }, { scale: 1, duration: 0.4, ease: 'power2.out' });
     });
     this.events.on('fragment:collected', ({ count }) => {
-      this.fragCount.textContent = String(count);
-      this.pips[count - 1]?.classList.add('lit');
+      this.setFragments(count);
       gsap.killTweensOf(this.fragCount);
       gsap.fromTo(this.fragCount, { scale: 1.55, color: '#9ff8ff' }, { scale: 1, color: '#f2efff', duration: 0.55, ease: 'back.out(2.5)' });
       const pip = this.pips[count - 1];
@@ -90,6 +93,13 @@ export class HUD {
     });
     this.events.on('gravity:changed', ({ inverted }) => {
       this.setGravity(inverted, true);
+    });
+    this.events.on('objective:update', (info) => {
+      this.objectiveLabel.textContent = info.label;
+      this.objectiveTarget.textContent = info.target;
+      this.objectiveDist.textContent = `${info.distance} m`;
+      this.objectiveEl.classList.toggle('portal', info.portal);
+      this.objectiveArrow.style.transform = `rotate(${info.bearing + info.roll}rad)`;
     });
     this.events.on('prompt:changed', (prompt) => {
       // On touch screens the dedicated Listen button replaces the key hint.
@@ -114,6 +124,12 @@ export class HUD {
     });
     this.events.on('toast', ({ text, tone }) => this.addToast(text, tone ?? 'info'));
     this.events.on('lore:show', ({ title, text }) => this.showLore(title, text));
+  }
+
+  /** Syncs the fragment tracker (used when a saved run is restored). */
+  setFragments(count: number): void {
+    this.fragCount.textContent = String(count);
+    this.pips.forEach((pip, i) => pip.classList.toggle('lit', i < count));
   }
 
   private setGravity(inverted: boolean, animate: boolean): void {
@@ -141,7 +157,7 @@ export class HUD {
       opacity: 0,
       y: -8,
       duration: 0.45,
-      delay: 4.2,
+      delay: 4.6,
       ease: 'power2.in',
       onComplete: () => el.remove(),
     });

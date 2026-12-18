@@ -412,6 +412,82 @@ kbd {
   box-shadow: 0 0 10px rgba(110, 243, 255, 0.9);
 }
 
+.objective {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(250px, calc(100vw - 190px));
+  padding: 8px 13px 8px 9px;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition:
+    border-color 0.4s ease,
+    background 0.4s ease;
+}
+
+.obj-arrow {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(110, 243, 255, 0.12);
+  color: var(--cyan);
+  font-size: 0.78rem;
+  line-height: 1;
+  will-change: transform;
+}
+
+.obj-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.obj-label {
+  font-size: 0.5rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.obj-target {
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  color: #e9f6ff;
+}
+
+.obj-dist {
+  margin-left: auto;
+  padding-left: 4px;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: #a9dff0;
+  white-space: nowrap;
+}
+
+.objective.portal {
+  border-color: rgba(255, 196, 122, 0.45);
+}
+
+.objective.portal .obj-arrow {
+  color: var(--amber);
+  background: rgba(255, 196, 122, 0.14);
+}
+
+.objective.portal .obj-dist {
+  color: #ffd9a8;
+}
+
 .hud-right {
   display: flex;
   align-items: center;
@@ -950,6 +1026,30 @@ body.is-touch .touch-note {
   .fragments {
     padding: 9px 12px 10px;
     column-gap: 10px;
+  }
+
+  .objective {
+    gap: 7px;
+    max-width: calc(100vw - 172px);
+    padding: 6px 10px 6px 7px;
+  }
+
+  .obj-arrow {
+    width: 22px;
+    height: 22px;
+    font-size: 0.7rem;
+  }
+
+  .obj-label {
+    font-size: 0.46rem;
+  }
+
+  .obj-target {
+    font-size: 0.72rem;
+  }
+
+  .obj-dist {
+    font-size: 0.66rem;
   }
 
   .gravity-pill {

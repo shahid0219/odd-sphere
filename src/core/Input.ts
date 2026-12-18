@@ -6,6 +6,7 @@
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
+  private virtualDown = new Set<string>();
   private pointerLocked = false;
 
   private lookX = 0;
@@ -33,6 +34,7 @@ export class Input {
 
   private onBlur = (): void => {
     this.down.clear();
+    this.virtualDown.clear();
     this.virtualMoveX = 0;
     this.virtualMoveY = 0;
     this.virtualActive = false;
@@ -87,7 +89,7 @@ export class Input {
   }
 
   isDown(code: string): boolean {
-    return this.down.has(code);
+    return this.down.has(code) || this.virtualDown.has(code);
   }
 
   /** True once per physical press. */
@@ -98,6 +100,12 @@ export class Input {
   /** Virtual buttons (touch) feed the same "pressed" queue as keys. */
   pressVirtual(code: string): void {
     this.pressed.add(code);
+  }
+
+  /** Virtual buttons can also be held (used for variable jump height). */
+  setVirtualDown(code: string, down: boolean): void {
+    if (down) this.virtualDown.add(code);
+    else this.virtualDown.delete(code);
   }
 
   setVirtualMove(x: number, y: number, active: boolean): void {
