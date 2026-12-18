@@ -7,6 +7,8 @@ import { clamp, smoothstep } from '../utils/math';
 export interface IslandVisual {
   def: IslandDef;
   group: THREE.Group;
+  undersideRingMat: THREE.MeshBasicMaterial | null;
+  undersideHaloMat: THREE.SpriteMaterial | null;
 }
 
 /** Cheap smooth pseudo-noise built from layered sines. Range roughly [-1, 1]. */
@@ -32,7 +34,7 @@ const spikeMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1636, roughnes
 
 function buildIslandMesh(def: IslandDef, seed: number): THREE.Mesh {
   const { radius, depth } = def;
-  const geo = new THREE.CylinderGeometry(radius, radius * 0.55, depth, 48, 6, false);
+  const geo = new THREE.CylinderGeometry(radius, radius * 0.52, depth, 48, 6, false);
   geo.translate(0, -depth / 2, 0);
 
   const pos = geo.attributes.position;
@@ -54,7 +56,7 @@ function buildIslandMesh(def: IslandDef, seed: number): THREE.Mesh {
     const ny = nrm.getY(i);
 
     if (ny > 0.5) {
-      // Walkable top cap: keep it nearly flat, with a gentle organic ripple.
+      // Walkable top cap: nearly flat with a gentle organic ripple.
       const n = wobble(x * 0.55 + seed, 0.3, z * 0.55 - seed);
       pos.setY(i, y + n * 0.06);
       const edge = clamp(r / radius, 0, 1);
@@ -101,12 +103,13 @@ function buildIslandMesh(def: IslandDef, seed: number): THREE.Mesh {
   geo.computeBoundingSphere();
 
   const mesh = new THREE.Mesh(geo, rockMaterial);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
   return mesh;
 }
 
-/** Builds all island meshes (rock body, glowing rim, hanging spikes, underside markers). */
+/**
+ * Builds all island meshes: rock body, glowing rim, hanging spikes, and a
+ * pulsing glow ring under islands with a hidden underside mote.
+ */
 export function buildIslands(scene: THREE.Scene, defs: IslandDef[]): IslandVisual[] {
   const result: IslandVisual[] = [];
   const rng = createRng(90210);
@@ -119,24 +122,24 @@ export function buildIslands(scene: THREE.Scene, defs: IslandDef[]): IslandVisua
     const mesh = buildIslandMesh(def, index * 3.17 + 1.3);
     group.add(mesh);
 
-    // Glowing ley-line rim around the walkable edge.
-    const rimColor = new THREE.Color(def.top).lerp(new THREE.Color('#9af4ff'), 0.62).multiplyScalar(2.1);
+    // Glowing rim around the walkable edge.
+    const rimColor = new THREE.Color(def.top).lerp(new THREE.Color('#9af4ff'), 0.62).multiplyScalar(1.9);
     const rimMat = new THREE.MeshBasicMaterial({
       color: rimColor,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.42,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
     });
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(def.radius * 0.985, 0.028, 6, 80), rimMat);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(def.radius * 0.985, 0.026, 6, 72), rimMat);
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 0.04;
     group.add(rim);
 
     // Hanging rock spikes for a stronger silhouette. Islands with a walkable
     // underside stay clean so nothing pokes through the player.
-    const spikeCount = def.undersideGlow !== undefined ? 0 : Math.round(randRange(rng, 4, 7));
+    const spikeCount = def.underside ? 0 : Math.round(randRange(rng, 4, 7));
     for (let i = 0; i < spikeCount; i++) {
       const a = (i / spikeCount) * Math.PI * 2 + rng() * 0.8;
       const rr = def.radius * randRange(rng, 0.18, 0.52);
@@ -149,29 +152,37 @@ export function buildIslands(scene: THREE.Scene, defs: IslandDef[]): IslandVisua
       group.add(spike);
     }
 
-    // Underside marker for islands that hide a fragment below.
-    if (def.undersideGlow !== undefined) {
-      const glowColor = new THREE.Color(def.undersideGlow);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: glowColor.clone().multiplyScalar(2.4),
+    // Underside glow: tells the wanderer that something waits below.
+    let undersideRingMat: THREE.MeshBasicMaterial | null = null;
+    let undersideHaloMat: THREE.SpriteMaterial | null = null;
+    if (def.underside) {
+      const glow = new THREE.Color('#6ef3ff');
+      undersideRingMat = new THREE.MeshBasicMaterial({
+        color: glow.clone().multiplyScalar(2.2),
         transparent: true,
         opacity: 0.85,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         fog: false,
       });
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(def.radius * 0.5, 0.05, 6, 64), ringMat);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(def.radius * 0.52, 0.055, 6, 64), undersideRingMat);
       ring.rotation.x = Math.PI / 2;
       ring.position.y = -def.depth - 0.06;
       group.add(ring);
 
-      const halo = createGlowSprite(glowColor.clone().multiplyScalar(1.3), def.radius * 1.5, 0.3);
+      const ringOuter = new THREE.Mesh(new THREE.TorusGeometry(def.radius * 0.78, 0.025, 6, 72), undersideRingMat);
+      ringOuter.rotation.x = Math.PI / 2;
+      ringOuter.position.y = -def.depth - 0.06;
+      group.add(ringOuter);
+
+      const halo = createGlowSprite(glow.clone().multiplyScalar(1.25), def.radius * 1.5, 0.3);
       halo.position.y = -def.depth - 0.25;
       group.add(halo);
+      undersideHaloMat = halo.material as THREE.SpriteMaterial;
     }
 
     scene.add(group);
-    result.push({ def, group });
+    result.push({ def, group, undersideRingMat, undersideHaloMat });
   });
 
   return result;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 let glowTexture: THREE.CanvasTexture | null = null;
+let shadowTexture: THREE.CanvasTexture | null = null;
 
 /** Soft radial glow sprite, generated once on a canvas (no external assets). */
 export function getGlowTexture(): THREE.CanvasTexture {
@@ -25,7 +26,28 @@ export function getGlowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Creates an additive HDR glow sprite. `color` may hold values above 1 so bloom catches it. */
+/** Soft dark blob for the wanderer's contact shadow (cheap, no shadow maps). */
+export function getShadowTexture(): THREE.CanvasTexture {
+  if (shadowTexture) return shadowTexture;
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(0,0,0,0.85)');
+    g.addColorStop(0.55, 'rgba(0,0,0,0.35)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  shadowTexture = tex;
+  return tex;
+}
+
+/** Creates an additive HDR glow sprite. `color` may hold values above 1. */
 export function createGlowSprite(
   color: THREE.ColorRepresentation,
   scale: number,

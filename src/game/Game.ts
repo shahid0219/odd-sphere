@@ -1,15 +1,16 @@
 import * as THREE from 'three';
-import { EventBus, type ObjectiveInfo, type PromptInfo } from './EventBus';
+import { EventBus, type PromptInfo } from './EventBus';
 import {
-  CHECKPOINTS,
+  BELL,
+  ECHOES,
   EXCLUSIONS,
-  FRAGMENTS,
   ISLANDS,
-  MONOLITHS,
+  LANTERNS,
+  MOTES,
   PORTAL,
+  SKYWELL,
   START,
   STAND_HEIGHT,
-  islandName,
   type QualityTier,
 } from './config';
 import { SaveStore } from './SaveStore';
@@ -18,7 +19,7 @@ import { Input } from '../core/Input';
 import { AudioEngine } from '../core/Audio';
 import { Physics } from '../physics/Physics';
 import { Sky } from '../world/Sky';
-import { buildIslands } from '../world/Islands';
+import { buildIslands, type IslandVisual } from '../world/Islands';
 import { Props } from '../world/Props';
 import { Particles } from '../world/Particles';
 import { Player } from '../player/Player';
@@ -26,27 +27,31 @@ import { PlayerModel } from '../player/PlayerModel';
 import { CameraRig } from '../player/CameraRig';
 import { FragmentSystem } from '../gameplay/Fragments';
 import { Portal, type PortalStatus } from '../gameplay/Portal';
-import { Interactables } from '../gameplay/Interactables';
 import { Checkpoints } from '../gameplay/Checkpoints';
-import { Wayfinder } from '../gameplay/Wayfinder';
+import { Echoes } from '../gameplay/Echoes';
+import { RisingWay } from '../gameplay/RisingWay';
+import { Skywell } from '../gameplay/Skywell';
 import { HUD } from '../ui/HUD';
 import { Screens } from '../ui/Screens';
 import { TouchControls } from '../ui/TouchControls';
+import { getShadowTexture } from '../utils/textures';
+import { clamp, damp } from '../utils/math';
 
-export type GameState = 'loading' | 'intro' | 'playing' | 'complete';
+export type GameState = 'loading' | 'title' | 'playing' | 'ending' | 'complete';
 
 export interface GameSnapshot {
   state: GameState;
   time: number;
-  fragments: number;
-  total: number;
-  collectedIds: number[];
+  motes: number[];
+  motesCount: number;
+  motesTotal: number;
+  lanterns: string[];
+  lantern: string;
+  bridgeOpen: boolean;
+  bellRung: boolean;
+  echoes: string[];
   portalActive: boolean;
-  portalActivation: number;
-  completedOnce: boolean;
-  checkpoint: string;
-  checkpoints: string[];
-  objective: ObjectiveInfo | null;
+  prompt: PromptInfo | null;
   player: {
     x: number;
     y: number;
@@ -58,11 +63,12 @@ export interface GameSnapshot {
     inverted: boolean;
     flipT: number;
     flips: number;
+    lifting: boolean;
   };
   camera: { x: number; y: number; z: number; yaw: number; pitch: number; mode: string; fov: number };
-  prompt: PromptInfo | null;
   quality: QualityTier;
   fps: number;
+  dpr: number;
   touch: boolean;
 }
 
@@ -87,18 +93,20 @@ export class Game {
   state: GameState = 'loading';
 
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(62, 1, 0.1, 900);
+  private camera = new THREE.PerspectiveCamera(60, 1, 0.1, 900);
   private renderer!: Renderer;
   private quality: QualityTier = 'high';
   private physics!: Physics;
   private sky!: Sky;
+  private islands: IslandVisual[] = [];
   private props!: Props;
   private particles!: Particles;
   private portal!: Portal;
-  private fragments!: FragmentSystem;
-  private interactables!: Interactables;
-  private checkpoints!: Checkpoints;
-  private wayfinder!: Wayfinder;
+  private motes!: FragmentSystem;
+  private echoes!: Echoes;
+  private lanterns!: Checkpoints;
+  private risingWay!: RisingWay;
+  private skywell!: Skywell;
   private save!: SaveStore;
   private player!: Player;
   private playerModel!: PlayerModel;
@@ -107,6 +115,8 @@ export class Game {
   private screens!: Screens;
   private hud!: HUD;
   private touch!: TouchControls;
+  private blob!: THREE.Mesh;
+  private blobMat!: THREE.MeshBasicMaterial;
 
   private isTouch = false;
   private clock = new THREE.Clock(false);
@@ -117,51 +127,74 @@ export class Game {
   private raf = 0;
   private prompt: PromptInfo | null = null;
   private lastMoveDir = new THREE.Vector3();
-  private lockHintShown = false;
+  private lookHintShown = false;
   private fps = 60;
-  private tutorial = { firstFragment: false, firstFlip: false, firstAutoRevert: false, firstLiftHint: false };
-  private timers: number[] = [];
   private queueJump = false;
   private queueFlip = false;
-  private welcomeText: string | null = null;
+  private endingTimer = 0;
+  private finalStats = { time: 0, motes: 0, total: 0, flips: 0 };
+  private recovering = false;
+  private tmpVec = new THREE.Vector3();
 
-  private objectiveKey = '';
-  private objectiveTimer = 0;
-  private objectiveInfo: ObjectiveInfo | null = null;
-
-  constructor(private canvas: HTMLCanvasElement) {}
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private app: HTMLElement,
+  ) {}
 
   // ------------------------------------------------------------- init ----
 
   async init(onProgress: (progress: number, text: string) => void): Promise<void> {
     onProgress(0.06, 'Shaping the sky');
     this.quality = detectQuality();
-    this.renderer = new Renderer({ canvas: this.canvas, scene: this.scene, camera: this.camera, quality: this.quality });
-    this.scene.fog = new THREE.FogExp2(0x151033, 0.0115);
+    this.renderer = new Renderer({
+      canvas: this.canvas,
+      scene: this.scene,
+      camera: this.camera,
+      quality: this.quality,
+      onContextLost: () => this.handleContextLost(),
+      onContextRestored: () => this.handleContextRestored(),
+    });
+    this.scene.fog = new THREE.FogExp2(0x151033, 0.0105);
     this.sky = new Sky();
     this.scene.add(this.sky.group);
 
-    onProgress(0.18, 'Waking the islands');
+    onProgress(0.2, 'Waking the islands');
     this.save = new SaveStore();
     this.physics = await Physics.create();
-    buildIslands(this.scene, ISLANDS);
+    this.islands = buildIslands(this.scene, ISLANDS);
     for (const def of ISLANDS) {
       this.physics.addFixedCylinder(def.x, def.y - def.depth / 2, def.z, def.depth / 2, def.radius * 0.96);
     }
 
-    onProgress(0.40, 'Scattering the light');
+    onProgress(0.42, 'Scattering the light');
     this.particles = new Particles(this.scene);
-    this.props = new Props(this.scene, ISLANDS, EXCLUSIONS, this.audio, this.quality === 'high');
+    this.props = new Props(this.scene, ISLANDS, EXCLUSIONS, this.audio);
     this.portal = new Portal(this.scene, this.physics, this.events, this.audio);
-    this.fragments = new FragmentSystem(this.scene, FRAGMENTS, this.events, this.particles, this.audio);
-    this.interactables = new Interactables(this.scene, this.physics, MONOLITHS);
-    this.checkpoints = new Checkpoints(this.scene, this.events, this.audio, CHECKPOINTS, this.save.checkpoints);
-    this.wayfinder = new Wayfinder(this.scene);
+    this.motes = new FragmentSystem(this.scene, MOTES, this.events, this.particles, this.audio);
+    this.echoes = new Echoes(this.scene, ECHOES, this.events);
+    this.lanterns = new Checkpoints(this.scene, this.events, this.audio, LANTERNS, this.save.lanterns);
+    this.risingWay = new RisingWay(this.scene, this.physics, this.events, this.audio, this.save.bridgeOpen);
+    this.skywell = new Skywell(this.scene);
 
-    onProgress(0.62, 'Finding the wanderer');
+    onProgress(0.66, 'Finding the wanderer');
     this.player = new Player(this.physics, this.events, this.audio);
     this.playerModel = new PlayerModel(this.scene);
-    this.cameraRig = new CameraRig(this.camera, this.physics);
+    this.cameraRig = new CameraRig(this.camera);
+    this.cameraRig.physicsRef = this.physics;
+
+    // Soft contact shadow under the wanderer (no real-time shadow maps).
+    this.blobMat = new THREE.MeshBasicMaterial({
+      map: getShadowTexture(),
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+      fog: false,
+    });
+    this.blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), this.blobMat);
+    this.blob.rotation.x = -Math.PI / 2;
+    this.blob.renderOrder = 1;
+    this.scene.add(this.blob);
 
     onProgress(0.84, 'Tuning the resonance');
     this.input = new Input(this.canvas);
@@ -169,144 +202,123 @@ export class Game {
     this.isTouch = detectTouch();
     document.body.classList.toggle('is-touch', this.isTouch);
     this.screens = new Screens({
-      onEnter: () => this.enter(),
+      onContinue: () => this.continueWandering(),
       onRestart: () => this.restart(),
-      onContinue: () => this.continueExploring(),
     });
-    this.hud = new HUD(this.events, this.input, this.audio, this.screens, FRAGMENTS.length, this.isTouch);
+    this.hud = new HUD(this.events, this.audio, this.isTouch);
     this.touch = new TouchControls(this.input, this.events);
     this.wireEvents();
     this.restoreRun();
 
+    this.input.onGesture = (kind, code) => {
+      if (this.state === 'title' && (kind === 'pointer' || code !== 'Tab')) this.enter();
+    };
+    this.app.addEventListener('pointerdown', this.onAppPointerDown);
+
     this.resize();
     window.addEventListener('resize', this.resize);
     window.addEventListener('orientationchange', this.resize);
-    this.canvas.addEventListener('click', this.onCanvasClick);
+    document.addEventListener('visibilitychange', this.onVisibility);
 
     onProgress(0.96, 'Aligning the spheres');
     this.sky.update(0, 0, this.camera.position);
+    this.renderer.adapt(1 / 60);
     this.renderer.render();
 
-    this.state = 'intro';
+    this.state = 'title';
     this.clock.start();
     this.raf = requestAnimationFrame(this.frame);
     onProgress(1, 'Ready');
-    this.screens.showIntro();
+    this.screens.hideLoading();
+    this.screens.showTitle(this.isTouch ? 'Tap to wake' : this.save.hasProgress ? 'Click to continue' : 'Click to wake');
   }
 
-  /** Applies saved progress (fragments, checkpoints, lore) to the fresh world. */
+  /** Applies saved progress (motes, lanterns, echoes, bridge) to the fresh world. */
   private restoreRun(): void {
-    this.fragments.restore(this.save.fragments);
-    this.interactables.restore(this.save.lore);
-    this.portal.setProgress(this.fragments.collectedCount);
-    if (this.fragments.collectedCount === this.fragments.total) this.portal.awaken(true);
+    this.motes.restore(this.save.motes);
+    this.echoes.restore(this.save.echoes);
+    this.portal.setProgress(this.motes.collectedCount);
+    this.sky.setProgress(this.motes.collectedCount);
+    if (this.motes.collectedCount === this.motes.total) this.portal.awaken(true);
 
-    // A run saved beyond the first island resumes at its latest checkpoint.
-    // Fresh runs always wake at the original spawn point.
-    const savedCheckpoint = this.save.lastCheckpoint ? this.checkpoints.get(this.save.lastCheckpoint) : null;
-    if (savedCheckpoint && savedCheckpoint.id !== 'threshold') {
-      this.player.setRespawnPoint(savedCheckpoint.x, savedCheckpoint.y + STAND_HEIGHT, savedCheckpoint.z, savedCheckpoint.name);
-      this.player.teleport(savedCheckpoint.x, savedCheckpoint.y + STAND_HEIGHT, savedCheckpoint.z);
-      this.welcomeText =
-        this.fragments.remaining === 0
-          ? `Welcome back. You resume at ${savedCheckpoint.name}. The portal is awake.`
-          : `Welcome back. You resume at ${savedCheckpoint.name}. ${this.fragments.remaining} fragment${this.fragments.remaining === 1 ? '' : 's'} remain.`;
+    // A saved run resumes at its latest lantern; a fresh run wakes at START.
+    const savedLantern = this.save.lastLantern ? this.lanterns.get(this.save.lastLantern) : null;
+    if (savedLantern && this.save.hasProgress) {
+      const y = savedLantern.y + STAND_HEIGHT;
+      this.player.setRespawnPoint(savedLantern.x, y, savedLantern.z, savedLantern.name);
+      this.player.placeAt(savedLantern.x, y, savedLantern.z);
+    } else {
+      this.player.setRespawnPoint(START.x, START.y, START.z, 'Threshold');
     }
   }
 
   private wireEvents(): void {
-    this.events.on('fragment:collected', ({ id, count, total }) => {
-      this.save.saveFragment(id);
+    this.events.on('mote:collected', ({ id, count }) => {
+      this.save.saveMote(id);
       this.portal.setProgress(count);
-      if (count === 1 && !this.tutorial.firstFragment) {
-        this.tutorial.firstFragment = true;
-        this.toastLater(
-          this.isTouch ? 'Gravity is a choice here. Tap Flip to invert it.' : 'Gravity is a choice here. Press Q to invert it.',
-          1600,
-        );
-      }
-      if (id === 3) {
-        this.toastLater(
-          'The Watcher has a roof too. Flip from open ground beside it and hold forward — the sky sets you down on top.',
-          1900,
-        );
-      }
-      if (count === total) {
-        this.portal.awaken();
-        return;
-      }
-      if (count === 4) this.events.emit('toast', { text: 'Half the ring is lit. Four fragments remain.', tone: 'info' });
+      this.sky.setProgress(count);
+      this.sky.pulse();
+      this.cameraRig.shake(0.06);
+      if (count === this.motes.total) this.portal.awaken();
     });
 
-    this.events.on('checkpoint:activated', ({ id, name }) => {
-      this.save.saveCheckpoint(id);
-      const def = this.checkpoints.get(id);
+    this.events.on('lantern:lit', ({ id }) => {
+      this.save.saveLantern(id);
+      const def = this.lanterns.get(id);
       if (def) this.player.setRespawnPoint(def.x, def.y + STAND_HEIGHT, def.z, def.name);
-      if (this.state !== 'playing') return;
-      this.events.emit('toast', { text: `Checkpoint saved · ${name}`, tone: 'good' });
-      if (id === 'garden' && !this.tutorial.firstLiftHint) {
-        this.tutorial.firstLiftHint = true;
-        this.toastLater(
-          'To reach The Veil: stand by this beacon, face it, flip gravity and hold forward. The sky sets you down on its roof.',
-          1900,
-        );
-      }
     });
 
-    this.events.on('lore:read', ({ id }) => this.save.saveLore(id));
-
-    this.events.on('gravity:changed', ({ inverted, automatic }) => {
-      if (automatic) {
-        if (!this.tutorial.firstAutoRevert) {
-          this.tutorial.firstAutoRevert = true;
-          this.events.emit('toast', { text: 'The sky pushes you back down. Steer over an island to land.', tone: 'info' });
-        }
-        return;
-      }
-      if (inverted && !this.tutorial.firstFlip) {
-        this.tutorial.firstFlip = true;
-        this.toastLater(
-          this.isTouch
-            ? 'You fall upward. Land under an island, or rise above a high island and tap Flip again.'
-            : 'You fall upward. Land under an island, or rise above a high island and press Q again.',
-          900,
-        );
-      }
+    this.events.on('echo:read', ({ id }) => {
+      this.save.saveEcho(id);
+      this.audio.whisper();
     });
+
+    this.events.on('bridge:rising', () => this.save.saveBridgeOpen());
 
     this.events.on('portal:awakened', () => {
-      this.cameraRig.kick(0.12);
-      this.events.emit('toast', { text: 'The portal awakens. Reach The Veil and step through.', tone: 'good' });
+      this.cameraRig.shake(0.14);
+      this.sky.pulse();
     });
 
-    this.events.on('portal:entered', () => this.complete());
+    this.events.on('portal:entered', () => this.beginEnding());
 
     this.events.on('player:landed', ({ impact }) => {
-      if (impact > 5) this.cameraRig.kick(Math.min(0.09, impact * 0.004));
-      this.playerModel.land(Math.min(1, impact / 16));
+      if (impact > 4) this.cameraRig.shake(Math.min(0.42, impact * 0.02));
+      this.playerModel.land(Math.min(1, impact / 18));
+      if (impact > 10) {
+        this.tmpVec.copy(this.player.pos);
+        this.tmpVec.y -= this.player.inverted ? -0.85 : 0.85;
+        this.particles.burst(this.tmpVec, new THREE.Color(0.32, 0.85, 0.95), 7, 1.3);
+      }
     });
 
-    this.events.on('player:respawned', ({ label }) => {
+    this.events.on('player:respawned', () => {
       this.cameraRig.snap();
-      this.cameraRig.kick(0.05);
+      this.cameraRig.shake(0.06);
       this.screens.flash();
-      this.events.emit('toast', { text: `The sphere returns you to ${label}.`, tone: 'warn' });
     });
-  }
 
-  private toastLater(text: string, delay: number): void {
-    const id = window.setTimeout(() => {
-      if (this.state === 'playing') this.events.emit('toast', { text, tone: 'info' });
-    }, delay);
-    this.timers.push(id);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyM' && this.state === 'title') {
+        this.audio.toggleMute();
+      }
+    });
   }
 
   // ---------------------------------------------------------- controls ----
 
-  private onCanvasClick = (): void => {
-    if (this.state === 'playing' && !this.isTouch && !this.input.isPointerLocked && !this.screens.isHelpOpen) {
+  private onAppPointerDown = (e: PointerEvent): void => {
+    if (this.state === 'title') {
+      this.enter();
+      return;
+    }
+    if (this.state === 'playing' && e.target === this.canvas && !this.isTouch && !this.input.isPointerLocked) {
       this.input.requestPointerLock();
     }
+  };
+
+  private onVisibility = (): void => {
+    if (!document.hidden) this.clock.getDelta();
   };
 
   private resize = (): void => {
@@ -320,56 +332,54 @@ export class Game {
 
   // ------------------------------------------------------ state changes ----
 
-  /** Called from the intro button (user gesture). */
+  /** Wakes the title: audio starts, the camera glides in behind the wanderer. */
   enter(): void {
-    if (this.state !== 'intro') return;
+    if (this.state !== 'title') return;
     this.audio.uiClick();
-    if (!this.isTouch) this.input.requestPointerLock();
     void this.audio.start();
+    if (!this.isTouch) this.input.requestPointerLock();
     this.state = 'playing';
-    this.screens.hideIntro();
-    this.screens.showHud(true);
+    this.screens.hideTitle();
+    this.events.emit('hud:visible', { visible: true });
+    this.hud.setMotes(this.motes.collectedCount, this.motes.total);
+    this.hud.setGravity(false);
     this.touch.setActive(this.isTouch);
     this.cameraRig.setMode('follow');
     this.cameraRig.resetView(START.yaw, START.pitch);
-    this.cameraRig.snap();
     this.input.enabled = true;
-    this.hud.setFragments(this.fragments.collectedCount);
     this.playTime = 0;
     this.accumulator = 0;
     this.queueJump = false;
     this.queueFlip = false;
-    this.objectiveKey = '';
-    this.objectiveTimer = 0;
+    this.hud.showKeysOnce();
     this.events.emit('game:started', {});
-    this.toastLater(this.welcomeText ?? 'Recover the eight energy fragments. Follow the beam of light.', 700);
-    this.welcomeText = null;
   }
 
-  private complete(): void {
+  private beginEnding(): void {
     if (this.state !== 'playing') return;
-    this.state = 'complete';
+    this.state = 'ending';
     this.queueJump = false;
     this.queueFlip = false;
     this.audio.complete();
     this.input.exitPointerLock();
     this.setPrompt(null);
-    this.wayfinder.hide();
     this.events.emit('hud:visible', { visible: false });
-    this.cameraRig.setCinematicFocus(this.portal.ringCenter);
-    this.cameraRig.setMode('cinematic');
-    const stats = {
+    this.touch.setActive(false);
+    this.cameraRig.setEndingFocus(this.portal.ringCenter);
+    this.cameraRig.setMode('ending');
+    this.cameraRig.shake(0.1);
+    this.save.saveCompleted();
+    this.finalStats = {
       time: this.playTime,
-      fragments: this.fragments.collectedCount,
-      total: this.fragments.total,
+      motes: this.motes.collectedCount,
+      total: this.motes.total,
       flips: this.player.flipCount,
     };
-    this.events.emit('game:complete', stats);
-    this.screens.showComplete(stats);
+    this.endingTimer = 2.1;
   }
 
-  /** "Keep exploring" on the completion screen. */
-  continueExploring(): void {
+  /** "Keep wandering" on the completion screen. */
+  continueWandering(): void {
     if (this.state !== 'complete') return;
     this.audio.uiClick();
     this.state = 'playing';
@@ -377,35 +387,36 @@ export class Game {
     this.queueFlip = false;
     this.screens.hideComplete();
     this.events.emit('hud:visible', { visible: true });
+    this.hud.setMotes(this.motes.collectedCount, this.motes.total);
+    this.touch.setActive(this.isTouch);
     this.cameraRig.setMode('follow');
     this.cameraRig.snap();
-    this.objectiveKey = '';
-    this.objectiveTimer = 0;
     if (!this.isTouch) this.input.requestPointerLock();
-    this.events.emit('toast', { text: 'The sphere is open. Wander freely.', tone: 'good' });
   }
 
-  /** "Begin again" on the completion screen: clears all saved progress. */
+  /** "Begin again": clears saved progress and resets the world. */
   restart(): void {
-    if (this.state !== 'complete') return;
+    if (this.state !== 'complete' && this.state !== 'ending') return;
     this.audio.uiClick();
     this.save.clear();
-    this.fragments.reset();
+    this.motes.reset();
+    this.echoes.reset();
+    this.lanterns.reset();
+    this.risingWay.reset();
     this.portal.reset();
-    this.interactables.reset();
-    this.checkpoints.reset();
     this.player.reset();
-    this.tutorial = { firstFragment: false, firstFlip: false, firstAutoRevert: false, firstLiftHint: true };
+    this.sky.setProgress(0);
     this.cameraRig.resetView(START.yaw, START.pitch);
     this.cameraRig.setMode('follow');
     this.cameraRig.snap();
-    this.hud.setFragments(0);
+    this.hud.setMotes(0, this.motes.total);
+    this.hud.resetForNewRun();
+    this.touch.setActive(this.isTouch);
     this.playTime = 0;
     this.accumulator = 0;
     this.queueJump = false;
     this.queueFlip = false;
-    this.objectiveKey = '';
-    this.objectiveTimer = 0;
+    this.endingTimer = 0;
     this.setPrompt(null);
     this.state = 'playing';
     this.screens.hideComplete();
@@ -413,7 +424,20 @@ export class Game {
     this.events.emit('hud:visible', { visible: true });
     this.events.emit('game:restarted', {});
     if (!this.isTouch) this.input.requestPointerLock();
-    this.toastLater('The sphere resets. Recover the eight energy fragments.', 600);
+    this.audio.checkpoint();
+  }
+
+  private handleContextLost(): void {
+    if (this.recovering) return;
+    this.recovering = true;
+    this.screens.showRecovering();
+    window.setTimeout(() => {
+      if (document.visibilityState !== 'hidden') window.location.reload();
+    }, 1100);
+  }
+
+  private handleContextRestored(): void {
+    if (this.recovering) window.location.reload();
   }
 
   // ---------------------------------------------------------- gameplay ----
@@ -436,22 +460,17 @@ export class Game {
       this.setPrompt(null);
       return;
     }
-    const monolith = this.interactables.nearest(this.player.pos);
-    if (monolith) {
-      this.setPrompt({ key: 'E', label: 'Listen', action: 'interact' });
+    if (this.risingWay.nearBell(this.player.pos) && !this.risingWay.bellRung) {
+      this.setPrompt({ key: 'E', label: 'Ring the bell', action: 'interact' });
       return;
     }
-    if (portalStatus === 'near') {
-      if (this.portal.active) {
-        this.setPrompt({ key: '', label: 'Step through the awakened portal', action: 'portal' });
-      } else {
-        const rem = this.fragments.remaining;
-        this.setPrompt({
-          key: '',
-          label: `The portal sleeps — ${rem} fragment${rem === 1 ? ' remains' : 's remain'}`,
-          action: 'info',
-        });
-      }
+    if (portalStatus === 'near' && !this.portal.active) {
+      const rem = this.motes.remaining;
+      this.setPrompt({
+        key: '',
+        label: `The door sleeps · ${rem} light${rem === 1 ? '' : 's'} remain`,
+        action: 'info',
+      });
       return;
     }
     this.setPrompt(null);
@@ -459,91 +478,26 @@ export class Game {
 
   private tryInteract(): void {
     if (this.state !== 'playing') return;
-    const monolith = this.interactables.nearest(this.player.pos);
-    if (monolith) {
-      this.interactables.interact(monolith, this.events, this.audio);
-      return;
-    }
-    const portalBase = new THREE.Vector3(PORTAL.x, PORTAL.y + 1.5, PORTAL.z);
-    if (!this.portal.active && this.player.pos.distanceTo(portalBase) < 6.5) {
-      const rem = this.fragments.remaining;
-      this.events.emit('toast', {
-        text: `The portal sleeps. ${rem} fragment${rem === 1 ? ' is' : 's are'} still scattered.`,
-        tone: 'warn',
-      });
+    if (this.risingWay.nearBell(this.player.pos)) {
+      this.risingWay.ring();
     }
   }
 
-  // --------------------------------------------------------- objective ----
-
-  /** Points at the next fragment in the route, or the portal once all are found. */
-  private updateObjective(dt: number, force = false): void {
-    const frag = this.fragments.nextUncollected();
-    let key: string;
-    let label: string;
-    let target: string;
-    let tx: number;
-    let ty: number;
-    let tz: number;
-    let beamBaseY: number;
-    let portal = false;
-
-    if (frag) {
-      key = `fragment:${frag.id}`;
-      label = 'Next fragment';
-      const name = islandName(frag.island);
-      if (frag.underside) target = `${name} · underside`;
-      else if (frag.island === 'veil' || frag.island === 'watcher') target = `${name} · top`;
-      else target = name;
-      tx = frag.x;
-      ty = frag.y;
-      tz = frag.z;
-      beamBaseY = frag.y - 0.55;
-    } else {
-      key = 'portal';
-      label = this.portal.active ? 'Step through' : 'Portal';
-      target = 'The Veil';
-      portal = true;
-      tx = PORTAL.x;
-      ty = PORTAL.y + STAND_HEIGHT;
-      tz = PORTAL.z;
-      beamBaseY = PORTAL.y + 0.45;
+  private updateBlob(dt: number): void {
+    const dirY = this.player.inverted ? 1 : -1;
+    this.tmpVec.set(0, dirY, 0);
+    const hit = this.physics.raycast(this.player.pos, this.tmpVec, 9, this.player.collider);
+    if (!hit) {
+      this.blob.visible = false;
+      return;
     }
-
-    if (key !== this.objectiveKey) {
-      this.objectiveKey = key;
-      this.objectiveTimer = 0;
-      const color = portal ? new THREE.Color(1.5, 1.0, 0.42) : new THREE.Color(0.32, 1.35, 1.6);
-      this.wayfinder.setTarget(tx, tz, color, beamBaseY);
-    }
-
-    this.objectiveTimer -= dt;
-    if (this.objectiveTimer > 0 && !force) return;
-    this.objectiveTimer = 0.08;
-
-    const dx = tx - this.player.pos.x;
-    const dz = tz - this.player.pos.z;
-    const dist = Math.hypot(dx, dz);
-    const len = Math.max(0.0001, dist);
-    const dirX = dx / len;
-    const dirZ = dz / len;
-    const yaw = this.cameraRig.yaw;
-    const fx = -Math.sin(yaw);
-    const fz = -Math.cos(yaw);
-    const rx = Math.cos(yaw);
-    const rz = -Math.sin(yaw);
-    const bearing = Math.atan2(dirX * rx + dirZ * rz, dirX * fx + dirZ * fz);
-    const info: ObjectiveInfo = {
-      label,
-      target,
-      distance: Math.round(dist),
-      bearing,
-      roll: Math.PI * this.player.flipT,
-      portal,
-    };
-    this.objectiveInfo = info;
-    if (this.state === 'playing') this.events.emit('objective:update', info);
-    void ty;
+    this.blob.visible = true;
+    const dist = hit.toi;
+    this.blob.position.set(this.player.pos.x, this.player.pos.y + dirY * (dist + 0.06), this.player.pos.z);
+    const s = clamp(1.2 - dist * 0.07, 0.6, 1.2);
+    this.blob.scale.set(s, s, s);
+    const targetOpacity = clamp(0.5 - dist * 0.055, 0.1, 0.5);
+    this.blobMat.opacity = damp(this.blobMat.opacity, targetOpacity, 8, dt);
   }
 
   // -------------------------------------------------------------- loop ----
@@ -567,6 +521,7 @@ export class Game {
       // Latch one-shot presses so they survive frames with no physics step.
       if (this.input.wasPressed('Space')) this.queueJump = true;
       if (this.input.wasPressed('KeyQ') || this.input.wasPressed('KeyF')) this.queueFlip = true;
+      if (this.input.wasPressed('KeyE')) this.tryInteract();
       const jumpHeld = this.input.isDown('Space');
 
       const move = this.input.getMove();
@@ -585,6 +540,7 @@ export class Game {
       if (mlen > 0.05) this.lastMoveDir.set(mx, 0, mz).normalize();
       else this.lastMoveDir.set(0, 0, 0);
       const sprint = this.input.isSprinting();
+      const updraft = this.skywell.liftFor(this.player.pos, this.player.inverted);
 
       let steps = 0;
       while (this.accumulator >= this.fixedDt && steps < 4) {
@@ -597,6 +553,7 @@ export class Game {
           jumpHeld,
           flip: stepFlip,
           sprint,
+          updraft: this.skywell.liftFor(this.player.pos, this.player.inverted),
         });
         if (stepJump) this.queueJump = false;
         if (stepFlip) this.queueFlip = false;
@@ -607,24 +564,36 @@ export class Game {
       if (steps === 4) this.accumulator = 0;
 
       this.player.updateVisual(dt);
-      this.fragments.update(dt, time, this.player.pos);
+      this.motes.update(dt, time, this.player.pos);
       portalStatus = this.portal.update(dt, time, this.player.pos);
-      this.checkpoints.update(dt, time, this.player.pos, this.player.grounded, this.player.inverted);
+      this.lanterns.update(dt, time, this.player.pos, this.player.grounded, this.player.inverted);
+      this.echoes.update(dt, time, this.player.pos);
       this.updatePrompts(portalStatus);
-      if (this.input.wasPressed('KeyE')) this.tryInteract();
       this.props.update(dt, time, this.player.pos);
-      this.audio.update(dt, this.player.inverted, portalStatus === 'near' ? 1 : 0);
-      if (this.state === 'playing') this.updateObjective(dt);
+      this.audio.update(dt, this.player.inverted, portalStatus === 'near' ? 1 : 0, this.player.lifting ? 1 : 0);
+      this.updateBlob(dt);
+      void updraft;
     } else {
       this.player.updateVisual(dt);
-      this.fragments.update(dt, time, null);
+      this.motes.update(dt, time, null);
       portalStatus = this.portal.update(dt, time, null);
-      this.checkpoints.update(dt, time, null, false, false);
+      this.lanterns.update(dt, time, null, false, false);
+      this.echoes.update(dt, time, null);
       this.props.update(dt, time, this.player.pos);
       this.updatePrompts(portalStatus);
+      this.blob.visible = false;
+      if (this.state === 'ending') {
+        this.endingTimer -= dt;
+        if (this.endingTimer <= 0) {
+          this.state = 'complete';
+          this.events.emit('game:complete', this.finalStats);
+          this.screens.showComplete();
+        }
+      }
     }
 
-    this.wayfinder.update(dt, time);
+    this.risingWay.update(dt, time);
+    this.skywell.update(dt, time);
     this.particles.update(dt, time);
     this.playerModel.update(dt, {
       pos: this.player.pos,
@@ -635,16 +604,20 @@ export class Game {
       inverted: this.player.inverted,
       time,
     });
-    this.cameraRig.update(dt, time, this.player, this.player.collider);
+
+    const speed01 = clamp((Math.hypot(this.player.vel.x, this.player.vel.z) - 7.8) / 2.0, 0, 1);
+    this.cameraRig.update(dt, time, this.player, this.player.collider, speed01);
     this.sky.update(dt, time, this.camera.position);
 
-    const showLockHint = this.state === 'playing' && !this.isTouch && !this.input.isPointerLocked && !this.screens.isHelpOpen;
-    if (showLockHint !== this.lockHintShown) {
-      this.lockHintShown = showLockHint;
-      this.hud.setLockHintVisible(showLockHint);
+    const showLookHint =
+      this.state === 'playing' && !this.isTouch && this.input.canLockPointer && !this.input.isPointerLocked;
+    if (showLookHint !== this.lookHintShown) {
+      this.lookHintShown = showLookHint;
+      this.hud.setLookHint(showLookHint);
     }
 
     this.renderer.render();
+    this.renderer.adapt(dt);
     this.input.endFrame();
   };
 
@@ -654,15 +627,16 @@ export class Game {
     return {
       state: this.state,
       time: this.playTime,
-      fragments: this.fragments.collectedCount,
-      total: this.fragments.total,
-      collectedIds: this.fragments.collectedIds,
+      motes: this.motes.collectedIds,
+      motesCount: this.motes.collectedCount,
+      motesTotal: this.motes.total,
+      lanterns: this.lanterns.activeIds,
+      lantern: this.player.respawnName,
+      bridgeOpen: this.risingWay.open,
+      bellRung: this.risingWay.bellRung,
+      echoes: this.echoes.readIds,
       portalActive: this.portal.active,
-      portalActivation: this.portal.active ? 1 : 0,
-      completedOnce: this.state === 'complete',
-      checkpoint: this.player.respawnName,
-      checkpoints: this.checkpoints.activeIds,
-      objective: this.objectiveInfo,
+      prompt: this.prompt,
       player: {
         x: this.player.pos.x,
         y: this.player.pos.y,
@@ -674,6 +648,7 @@ export class Game {
         inverted: this.player.inverted,
         flipT: this.player.flipT,
         flips: this.player.flipCount,
+        lifting: this.player.lifting,
       },
       camera: {
         x: this.camera.position.x,
@@ -684,15 +659,16 @@ export class Game {
         mode: this.cameraRig.mode,
         fov: this.camera.fov,
       },
-      prompt: this.prompt,
       quality: this.quality,
       fps: Math.round(this.fps),
+      dpr: this.renderer.pixelRatio,
       touch: this.isTouch,
     };
   }
 
   debugTeleport(x: number, y: number, z: number): void {
     this.player.teleport(x, y, z);
+    this.cameraRig.snap();
   }
 
   debugLook(dx: number, dy: number): void {
@@ -712,21 +688,39 @@ export class Game {
   }
 
   debugCollectAll(): void {
-    this.fragments.collectAll();
+    this.motes.collectAll();
   }
 
   debugRespawn(): void {
     this.player.respawn();
   }
 
+  /** Renderer diagnostics used by the test harness. */
+  debugStats(): { calls: number; triangles: number; geometries: number; textures: number; dpr: number; fps: number } {
+    const info = this.renderer.renderer.info;
+    return {
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      dpr: this.renderer.pixelRatio,
+      fps: Math.round(this.fps),
+    };
+  }
+
   dispose(): void {
     cancelAnimationFrame(this.raf);
-    for (const id of this.timers) window.clearTimeout(id);
-    this.timers = [];
+    this.app.removeEventListener('pointerdown', this.onAppPointerDown);
     window.removeEventListener('resize', this.resize);
     window.removeEventListener('orientationchange', this.resize);
-    this.canvas.removeEventListener('click', this.onCanvasClick);
+    document.removeEventListener('visibilitychange', this.onVisibility);
     this.input?.dispose();
     this.renderer?.dispose();
+    void BELL;
+    void SKYWELL;
+    void PORTAL;
+    void START;
+    void EXCLUSIONS;
+    void this.islands;
   }
 }

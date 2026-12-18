@@ -2,44 +2,28 @@ export interface PromptInfo {
   /** Key label, e.g. "E". Empty for informational prompts. */
   key: string;
   label: string;
-  /** Action id the game reacts to ("interact" | "info" | "portal"). */
-  action: 'interact' | 'info' | 'portal';
-}
-
-export interface ObjectiveInfo {
-  /** Short line, e.g. "Next fragment". */
-  label: string;
-  /** Where to go, e.g. "Ember Shelf". */
-  target: string;
-  /** Distance in metres. */
-  distance: number;
-  /** Bearing relative to the camera forward, radians (0 = straight ahead). */
-  bearing: number;
-  /** Camera roll in radians (follows the gravity flip). */
-  roll: number;
-  /** True when the objective is the awakened portal. */
-  portal: boolean;
+  /** Action id the game reacts to ("interact" | "info"). */
+  action: 'interact' | 'info';
 }
 
 export interface GameEvents {
-  'fragment:collected': { id: number; count: number; total: number };
+  'mote:collected': { id: number; count: number; total: number };
+  'lantern:lit': { id: string; name: string };
+  'echo:show': { text: string };
+  'echo:read': { id: string };
+  'bridge:rising': Record<string, never>;
+  'bridge:open': Record<string, never>;
   'portal:awakened': Record<string, never>;
   'portal:entered': Record<string, never>;
-  'game:complete': { time: number; fragments: number; total: number; flips: number };
   'game:started': Record<string, never>;
   'game:restarted': Record<string, never>;
-  'lore:show': { title: string; text: string };
-  'lore:read': { id: string };
-  'checkpoint:activated': { id: string; name: string };
-  'objective:update': ObjectiveInfo;
-  'toast': { text: string; tone?: 'info' | 'good' | 'warn' };
+  'game:complete': { time: number; motes: number; total: number; flips: number };
   'gravity:changed': { inverted: boolean; automatic?: boolean };
   'player:jumped': Record<string, never>;
   'player:landed': { impact: number };
   'player:respawned': { label: string };
   'prompt:changed': PromptInfo | null;
   'hud:visible': { visible: boolean };
-  'overlay:dismiss': Record<string, never>;
 }
 
 type Handler<K extends keyof GameEvents> = (payload: GameEvents[K]) => void;

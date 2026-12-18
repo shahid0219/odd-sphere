@@ -1,13 +1,16 @@
 /**
- * Unified input for keyboard, mouse (pointer lock) and the mobile touch
- * controls. TouchControls calls the virtual* methods; the rest of the game
- * only reads the aggregated state.
+ * Unified input for keyboard, mouse (pointer lock or drag-to-look) and the
+ * mobile touch controls. TouchControls calls the virtual* methods; the rest
+ * of the game only reads the aggregated state.
  */
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
   private virtualDown = new Set<string>();
   private pointerLocked = false;
+  private dragging = false;
+  private dragX = 0;
+  private dragY = 0;
 
   private lookX = 0;
   private lookY = 0;
@@ -20,9 +23,13 @@ export class Input {
 
   enabled = true;
 
+  /** Called on any key press or canvas press (used to wake the title screen). */
+  onGesture: ((kind: 'key' | 'pointer', code: string) => void) | null = null;
+
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.enabled) return;
     if (e.repeat) return;
+    this.onGesture?.('key', e.code);
+    if (!this.enabled) return;
     if (this.isGameKey(e.code)) e.preventDefault();
     this.down.add(e.code);
     this.pressed.add(e.code);
@@ -38,17 +45,43 @@ export class Input {
     this.virtualMoveX = 0;
     this.virtualMoveY = 0;
     this.virtualActive = false;
+    this.dragging = false;
   };
 
   private onMouseMove = (e: MouseEvent): void => {
-    if (!this.pointerLocked || !this.enabled) return;
-    this.lookX += e.movementX;
-    this.lookY += e.movementY;
-    this.lastLookWasTouch = false;
+    if (!this.enabled) return;
+    if (this.pointerLocked) {
+      this.lookX += e.movementX;
+      this.lookY += e.movementY;
+      this.lastLookWasTouch = false;
+      return;
+    }
+    // Fallback when the pointer is not captured: drag with the left button.
+    if (this.dragging) {
+      this.lookX += e.clientX - this.dragX;
+      this.lookY += e.clientY - this.dragY;
+      this.dragX = e.clientX;
+      this.dragY = e.clientY;
+      this.lastLookWasTouch = false;
+    }
+  };
+
+  private onPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') return;
+    if (e.button !== 0) return;
+    this.onGesture?.('pointer', 'Mouse0');
+    this.dragging = true;
+    this.dragX = e.clientX;
+    this.dragY = e.clientY;
+  };
+
+  private onPointerUp = (): void => {
+    this.dragging = false;
   };
 
   private onPointerLockChange = (): void => {
     this.pointerLocked = document.pointerLockElement === this.canvas;
+    if (this.pointerLocked) this.dragging = false;
   };
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -57,6 +90,9 @@ export class Input {
     window.addEventListener('blur', this.onBlur);
     document.addEventListener('mousemove', this.onMouseMove);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
   }
 
   private isGameKey(code: string): boolean {
@@ -76,7 +112,7 @@ export class Input {
       const result = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
       if (result && typeof result.catch === 'function') result.catch(() => undefined);
     } catch {
-      // Pointer lock is optional: the game still works without it.
+      // Pointer lock is optional: drag-to-look works without it.
     }
   }
 
@@ -86,6 +122,11 @@ export class Input {
 
   get isPointerLocked(): boolean {
     return this.pointerLocked;
+  }
+
+  /** True when the browser offers pointer lock at all. */
+  get canLockPointer(): boolean {
+    return typeof this.canvas.requestPointerLock === 'function';
   }
 
   isDown(code: string): boolean {
@@ -178,5 +219,8 @@ export class Input {
     window.removeEventListener('blur', this.onBlur);
     document.removeEventListener('mousemove', this.onMouseMove);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
   }
 }

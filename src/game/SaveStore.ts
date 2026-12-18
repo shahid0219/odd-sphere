@@ -1,15 +1,17 @@
 export interface SaveData {
-  version: 1;
-  fragments: number[];
-  checkpoints: string[];
-  lore: string[];
-  lastCheckpoint: string | null;
+  version: 2;
+  motes: number[];
+  lanterns: string[];
+  echoes: string[];
+  bridgeOpen: boolean;
+  lastLantern: string | null;
+  completed: boolean;
 }
 
-const STORAGE_KEY = 'oddsphere.save.v1';
+const STORAGE_KEY = 'oddsphere.save.v2';
 
 function emptyData(): SaveData {
-  return { version: 1, fragments: [], checkpoints: [], lore: [], lastCheckpoint: null };
+  return { version: 2, motes: [], lanterns: [], echoes: [], bridgeOpen: false, lastLantern: null, completed: false };
 }
 
 function stringList(value: unknown): string[] {
@@ -18,9 +20,9 @@ function stringList(value: unknown): string[] {
 }
 
 /**
- * Small localStorage wrapper for progress: collected fragments, activated
- * checkpoints and read lore stones. All failures (private mode, quota, blocked
- * storage) are ignored so the game still runs without persistence.
+ * Small localStorage wrapper for progress: collected motes, lit lanterns,
+ * echoes, the raised bridge and the last lantern. All failures (private mode,
+ * quota, blocked storage) are ignored so the game still runs without saving.
  */
 export class SaveStore {
   private data: SaveData = emptyData();
@@ -35,13 +37,15 @@ export class SaveStore {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<SaveData> | null;
-      if (!parsed || parsed.version !== 1) return;
+      if (!parsed || parsed.version !== 2) return;
       this.data = {
-        version: 1,
-        fragments: Array.isArray(parsed.fragments) ? parsed.fragments.filter((n): n is number => typeof n === 'number') : [],
-        checkpoints: stringList(parsed.checkpoints),
-        lore: stringList(parsed.lore),
-        lastCheckpoint: typeof parsed.lastCheckpoint === 'string' ? parsed.lastCheckpoint : null,
+        version: 2,
+        motes: Array.isArray(parsed.motes) ? parsed.motes.filter((n): n is number => typeof n === 'number') : [],
+        lanterns: stringList(parsed.lanterns),
+        echoes: stringList(parsed.echoes),
+        bridgeOpen: parsed.bridgeOpen === true,
+        lastLantern: typeof parsed.lastLantern === 'string' ? parsed.lastLantern : null,
+        completed: parsed.completed === true,
       };
     } catch {
       this.available = false;
@@ -57,41 +61,61 @@ export class SaveStore {
     }
   }
 
-  get fragments(): readonly number[] {
-    return this.data.fragments;
+  get motes(): readonly number[] {
+    return this.data.motes;
   }
 
-  get checkpoints(): readonly string[] {
-    return this.data.checkpoints;
+  get lanterns(): readonly string[] {
+    return this.data.lanterns;
   }
 
-  get lore(): readonly string[] {
-    return this.data.lore;
+  get echoes(): readonly string[] {
+    return this.data.echoes;
   }
 
-  get lastCheckpoint(): string | null {
-    return this.data.lastCheckpoint;
+  get bridgeOpen(): boolean {
+    return this.data.bridgeOpen;
   }
 
-  hasFragment(id: number): boolean {
-    return this.data.fragments.includes(id);
+  get lastLantern(): string | null {
+    return this.data.lastLantern;
   }
 
-  saveFragment(id: number): void {
-    if (this.data.fragments.includes(id)) return;
-    this.data.fragments.push(id);
+  get completed(): boolean {
+    return this.data.completed;
+  }
+
+  get hasProgress(): boolean {
+    return this.data.motes.length > 0 || this.data.lanterns.length > 0 || this.data.bridgeOpen || this.data.completed;
+  }
+
+  saveMote(id: number): void {
+    if (this.data.motes.includes(id)) return;
+    this.data.motes.push(id);
     this.flush();
   }
 
-  saveCheckpoint(id: string): void {
-    if (!this.data.checkpoints.includes(id)) this.data.checkpoints.push(id);
-    this.data.lastCheckpoint = id;
+  saveLantern(id: string): void {
+    if (!this.data.lanterns.includes(id)) this.data.lanterns.push(id);
+    this.data.lastLantern = id;
     this.flush();
   }
 
-  saveLore(id: string): void {
-    if (this.data.lore.includes(id)) return;
-    this.data.lore.push(id);
+  saveEcho(id: string): void {
+    if (this.data.echoes.includes(id)) return;
+    this.data.echoes.push(id);
+    this.flush();
+  }
+
+  saveBridgeOpen(): void {
+    if (this.data.bridgeOpen) return;
+    this.data.bridgeOpen = true;
+    this.flush();
+  }
+
+  saveCompleted(): void {
+    if (this.data.completed) return;
+    this.data.completed = true;
     this.flush();
   }
 

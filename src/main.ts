@@ -2,8 +2,8 @@ import './style.css';
 import { Game } from './game/Game';
 
 const canvas = document.getElementById('scene');
+const app = document.getElementById('app');
 const loadingBar = document.getElementById('loading-bar');
-const loadingStatus = document.getElementById('loading-status');
 const errorEl = document.getElementById('error');
 const errorMessage = document.getElementById('error-message');
 const loadingEl = document.getElementById('loading');
@@ -12,12 +12,15 @@ function showFatal(message: string): void {
   loadingEl?.classList.add('hidden');
   if (errorMessage) errorMessage.textContent = message;
   errorEl?.classList.remove('hidden');
+  const retry = document.getElementById('btn-retry');
+  retry?.classList.remove('hidden');
 }
 
-if (!(canvas instanceof HTMLCanvasElement)) {
-  showFatal('The game canvas could not be created.');
+if (!(canvas instanceof HTMLCanvasElement) || !(app instanceof HTMLElement)) {
+  showFatal('ODDSPHERE could not find its canvas.');
 } else {
-  const game = new Game(canvas);
+  let started = false;
+  const game = new Game(canvas, app);
 
   // Small debug / automation surface used by the test harness.
   (window as unknown as { __oddsphere?: unknown }).__oddsphere = {
@@ -29,19 +32,29 @@ if (!(canvas instanceof HTMLCanvasElement)) {
     interact: () => game.debugInteract(),
     collectAll: () => game.debugCollectAll(),
     respawn: () => game.debugRespawn(),
+    stats: () => game.debugStats(),
     enter: () => game.enter(),
-    continue: () => game.continueExploring(),
+    continue: () => game.continueWandering(),
     restart: () => game.restart(),
   };
 
   game
-    .init((progress, text) => {
+    .init((progress) => {
       if (loadingBar) loadingBar.style.width = `${Math.round(progress * 100)}%`;
-      if (loadingStatus) loadingStatus.textContent = text;
+    })
+    .then(() => {
+      started = true;
     })
     .catch((err: unknown) => {
       console.error('[ODDSPHERE] Failed to start:', err);
       const message = err instanceof Error ? err.message : 'An unknown error stopped the sphere from forming.';
       showFatal(`ODDSPHERE could not start. ${message}`);
     });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    console.error('[ODDSPHERE] Unhandled rejection:', event.reason);
+  });
+  window.addEventListener('error', (event) => {
+    if (!started) console.error('[ODDSPHERE] Error before start:', event.error ?? event.message);
+  });
 }

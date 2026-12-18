@@ -31,7 +31,7 @@ const SKY_FRAG = /* glsl */ `
     vec3 aurora = mix(vec3(0.05, 0.42, 0.5), vec3(0.34, 0.18, 0.72), flow2);
     col += aurora * band * (0.2 + 0.8 * flow) * 0.5;
 
-    // A faint violet glow on the horizon behind the portal island.
+    // A faint violet glow on the horizon toward the high islands.
     vec2 horizonDir = normalize(vec2(d.x, d.z) + 1e-5);
     float toward = pow(max(0.0, dot(horizonDir, normalize(vec2(0.12, -1.0)))), 4.0);
     float low = exp(-pow((h - 0.04) * 4.5, 2.0));
@@ -53,6 +53,7 @@ const PLANET_VERT = /* glsl */ `
 
 const PLANET_FRAG = /* glsl */ `
   uniform float uTime;
+  uniform float uGlow;
   varying vec3 vNormal;
   varying vec3 vPos;
   void main() {
@@ -64,12 +65,12 @@ const PLANET_FRAG = /* glsl */ `
     base = mix(base, c, smoothstep(0.35, 0.9, 0.5 + 0.5 * sin(vPos.y * 5.0 - uTime * 0.03)));
     float light = 0.35 + 0.65 * clamp(dot(vNormal, normalize(vec3(-0.5, 0.6, 0.6))), 0.0, 1.0);
     float rim = pow(1.0 - abs(vNormal.z), 2.5);
-    gl_FragColor = vec4(base * light + vec3(0.35, 0.3, 0.75) * rim * 0.7, 1.0);
+    gl_FragColor = vec4(base * light + vec3(0.35, 0.3, 0.75) * rim * (0.7 + uGlow), 1.0);
   }
 `;
 
 /**
- * The sky dome, stars, ringed planet and distant silhouettes.
+ * The sky dome, stars, the great ringed Odd Sphere and distant isles.
  * The whole group follows the camera so it reads as infinitely far away.
  */
 export class Sky {
@@ -78,7 +79,12 @@ export class Sky {
   private planetMat: THREE.ShaderMaterial;
   private starsMat: THREE.PointsMaterial;
   private planet: THREE.Group;
+  private planetRingMat: THREE.MeshBasicMaterial;
+  private planetHaloMat: THREE.SpriteMaterial;
+  private planetBase = new THREE.Vector3(-88, 104, -248);
   private farRocks: Array<{ group: THREE.Group; baseY: number; phase: number }> = [];
+  private progress = 0;
+  private pulseAmount = 0;
 
   constructor() {
     this.group.name = 'sky';
@@ -97,27 +103,27 @@ export class Sky {
       depthWrite: false,
       fog: false,
     });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(420, 40, 24), this.skyMat);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(420, 32, 20), this.skyMat);
     dome.renderOrder = -10;
     dome.frustumCulled = false;
     this.group.add(dome);
 
     // --- Stars ------------------------------------------------------------
     const rng = createRng(1337);
-    const starCount = 1500;
+    const starCount = 1200;
     const positions = new Float32Array(starCount * 3);
     const colors = new Float32Array(starCount * 3);
     const palette = [new THREE.Color('#dfe8ff'), new THREE.Color('#9fe8ff'), new THREE.Color('#ffd9a8'), new THREE.Color('#c9b8ff')];
     for (let i = 0; i < starCount; i++) {
       const theta = rng() * Math.PI * 2;
-      const y = randRange(rng, -0.25, 1);
+      const y = randRange(rng, -0.3, 1);
       const r = Math.sqrt(Math.max(0, 1 - y * y));
       const radius = 360;
       positions[i * 3] = Math.cos(theta) * r * radius;
       positions[i * 3 + 1] = y * radius;
       positions[i * 3 + 2] = Math.sin(theta) * r * radius;
       const c = palette[Math.floor(rng() * palette.length)];
-      const brightness = randRange(rng, 0.35, 1.1);
+      const brightness = randRange(rng, 0.35, 1.05);
       colors[i * 3] = c.r * brightness;
       colors[i * 3 + 1] = c.g * brightness;
       colors[i * 3 + 2] = c.b * brightness;
@@ -140,60 +146,64 @@ export class Sky {
     stars.frustumCulled = false;
     this.group.add(stars);
 
-    // --- Ringed planet ("The Eye") ---------------------------------------
+    // --- The Odd Sphere (ringed planet) -----------------------------------
     this.planet = new THREE.Group();
-    this.planet.position.set(-110, 92, -230);
+    this.planet.position.copy(this.planetBase);
     this.planetMat = new THREE.ShaderMaterial({
       vertexShader: PLANET_VERT,
       fragmentShader: PLANET_FRAG,
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uGlow: { value: 0.7 } },
       fog: false,
     });
-    const planetMesh = new THREE.Mesh(new THREE.SphereGeometry(26, 48, 32), this.planetMat);
+    const planetMesh = new THREE.Mesh(new THREE.SphereGeometry(30, 40, 28), this.planetMat);
     planetMesh.rotation.z = 0.35;
     this.planet.add(planetMesh);
 
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#8f7bff').multiplyScalar(0.9),
+    this.planetRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.62, 0.52, 1.15),
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.5,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
     });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(34, 56, 96, 1), ringMat);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(39, 64, 96, 1), this.planetRingMat);
     ring.rotation.set(1.18, 0.1, 0.42);
     this.planet.add(ring);
-    const ring2 = new THREE.Mesh(new THREE.RingGeometry(60, 63, 96, 1), ringMat);
+    const ring2 = new THREE.Mesh(new THREE.RingGeometry(68, 71.5, 96, 1), this.planetRingMat);
     ring2.rotation.copy(ring.rotation);
     this.planet.add(ring2);
 
-    const halo = createGlowSprite(new THREE.Color('#6a5cff').multiplyScalar(0.9), 150, 0.32);
+    const halo = createGlowSprite(new THREE.Color(0.42, 0.36, 1.1), 170, 0.34);
+    halo.position.set(0, 0, -4);
     this.planet.add(halo);
+    this.planetHaloMat = halo.material as THREE.SpriteMaterial;
     this.group.add(this.planet);
 
     // --- Distant floating isles (backdrop silhouettes) --------------------
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x1b1640, roughness: 1, metalness: 0, flatShading: true });
     const topMat = new THREE.MeshStandardMaterial({ color: 0x2a2a66, roughness: 1, metalness: 0, flatShading: true });
     const rimMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.28, 0.75, 0.95),
+      color: new THREE.Color(0.22, 0.6, 0.9),
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.32,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
     });
-    const rockGeo = new THREE.ConeGeometry(1, 1, 8, 1);
-    const topGeo = new THREE.CircleGeometry(1, 24);
-    const rimGeo = new THREE.TorusGeometry(1, 0.02, 4, 40);
+    const rockGeo = new THREE.ConeGeometry(1, 1, 7, 1);
+    const topGeo = new THREE.CircleGeometry(1, 20);
+    const rimGeo = new THREE.TorusGeometry(1, 0.02, 4, 36);
     const rockDefs: Array<[number, number, number, number, number]> = [
-      [-82, -20, -112, 16, 30],
-      [74, -26, -122, 20, 38],
-      [116, -4, -72, 11, 22],
-      [-128, -8, -44, 13, 26],
-      [40, -36, 96, 16, 34],
-      [-68, -32, 84, 12, 26],
+      [-92, -22, -118, 16, 30],
+      [86, -28, -128, 20, 38],
+      [124, -6, -70, 11, 22],
+      [-136, -10, -38, 13, 26],
+      [52, -38, 96, 16, 34],
+      [-76, -34, 88, 12, 26],
+      [128, 14, 26, 9, 20],
+      [-30, 18, -148, 12, 26],
     ];
     for (const [x, y, z, r, h] of rockDefs) {
       const isle = new THREE.Group();
@@ -218,15 +228,38 @@ export class Sky {
     }
   }
 
+  /** Raises the planet's glow and spin as motes are recovered (0..8). */
+  setProgress(count: number): void {
+    this.progress = count;
+  }
+
+  /** A visible ripple from the Odd Sphere when a mote returns home. */
+  pulse(): void {
+    this.pulseAmount = Math.min(1.4, this.pulseAmount + 0.9);
+  }
+
   update(dt: number, time: number, cameraPos: THREE.Vector3): void {
     this.group.position.copy(cameraPos);
+    this.pulseAmount = Math.max(0, this.pulseAmount - dt * 0.55);
+    const p = this.progress / 8;
     this.skyMat.uniforms.uTime.value = time;
     this.planetMat.uniforms.uTime.value = time;
+    (this.planetMat.uniforms.uGlow.value as number) = 0.55 + p * 0.9 + this.pulseAmount * 0.8;
     this.starsMat.opacity = 0.78 + 0.12 * Math.sin(time * 1.1);
-    this.planet.rotation.y = time * 0.008;
+    this.planet.rotation.y = time * (0.006 + p * 0.004 + this.pulseAmount * 0.02);
+    this.planet.position.set(
+      this.planetBase.x,
+      this.planetBase.y + Math.sin(time * 0.07) * 1.5,
+      this.planetBase.z,
+    );
+    const glow = 0.42 + p * 0.25 + this.pulseAmount * 0.35;
+    this.planetRingMat.color.setRGB(0.62 + this.pulseAmount * 0.35, 0.52 + p * 0.12 + this.pulseAmount * 0.3, 1.05 + p * 0.1);
+    this.planetRingMat.opacity = Math.min(0.85, 0.42 + p * 0.16 + this.pulseAmount * 0.3);
+    this.planetHaloMat.opacity = glow;
+    const ps = 1 + this.pulseAmount * 0.02;
+    this.planet.scale.setScalar(ps);
     for (const rock of this.farRocks) {
       rock.group.position.y = rock.baseY + Math.sin(time * 0.12 + rock.phase) * 1.6;
     }
-    void dt;
   }
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
-import { PORTAL, PORTAL_TRIGGER_RADIUS } from '../game/config';
+import { PORTAL } from '../game/config';
 import type { EventBus } from '../game/EventBus';
 import type { AudioEngine } from '../core/Audio';
 import type { Physics } from '../physics/Physics';
@@ -56,12 +56,12 @@ const ENERGY_ACTIVE = new THREE.Color(0.3, 1.25, 1.6);
 const LIGHT_DORMANT = new THREE.Color(0x8a6bff);
 const LIGHT_ACTIVE = new THREE.Color(0x6ef3ff);
 const HALO_DORMANT = new THREE.Color(0.45, 0.3, 1.2);
-const HALO_ACTIVE = new THREE.Color(0.14, 0.55, 0.75);
+const HALO_ACTIVE = new THREE.Color(0.16, 0.6, 0.8);
 
 /**
- * The ancient portal on The Veil. Eight glyphs around the ring light up as
- * fragments are recovered. When all eight are lit the portal awakens and
- * walking through the ring completes the game.
+ * The ancient door on The Veil. Eight glyphs around the ring light up as
+ * motes are recovered. When all eight are lit the door opens and stepping
+ * through the ring ends the journey.
  */
 export class Portal {
   readonly group = new THREE.Group();
@@ -74,6 +74,7 @@ export class Portal {
   private membraneMat: THREE.ShaderMaterial;
   private energyMat: THREE.MeshBasicMaterial;
   private halo: THREE.Sprite;
+  private haloMat: THREE.SpriteMaterial;
   private light: THREE.PointLight;
   private beam: THREE.Mesh;
   private beamMat: THREE.MeshBasicMaterial;
@@ -81,7 +82,6 @@ export class Portal {
   private spinSpeed = 0.12;
   private glyphAngle = 0;
   private triggered = false;
-  private tmpColor = new THREE.Color();
 
   constructor(
     scene: THREE.Scene,
@@ -94,10 +94,8 @@ export class Portal {
 
     // --- Dais -------------------------------------------------------------
     const daisMat = new THREE.MeshStandardMaterial({ color: 0x1d1a3c, roughness: 0.7, metalness: 0.25, flatShading: true });
-    const dais = new THREE.Mesh(new THREE.CylinderGeometry(PORTAL.daisRadius, PORTAL.daisRadius + 0.35, PORTAL.daisHeight, 48), daisMat);
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(PORTAL.daisRadius, PORTAL.daisRadius + 0.35, PORTAL.daisHeight, 40), daisMat);
     dais.position.y = PORTAL.daisHeight / 2;
-    dais.receiveShadow = true;
-    dais.castShadow = true;
     this.group.add(dais);
     physics.addFixedCylinder(PORTAL.x, PORTAL.y + PORTAL.daisHeight / 2, PORTAL.z, PORTAL.daisHeight / 2, PORTAL.daisRadius + 0.1);
 
@@ -109,10 +107,14 @@ export class Portal {
       depthWrite: false,
       fog: false,
     });
-    const inlay = new THREE.Mesh(new THREE.TorusGeometry(PORTAL.daisRadius - 0.4, 0.035, 6, 64), inlayMat);
+    const inlay = new THREE.Mesh(new THREE.TorusGeometry(PORTAL.daisRadius - 0.42, 0.035, 6, 56), inlayMat);
     inlay.rotation.x = Math.PI / 2;
     inlay.position.y = PORTAL.daisHeight + 0.012;
     this.group.add(inlay);
+    const inlay2 = new THREE.Mesh(new THREE.TorusGeometry(PORTAL.daisRadius - 0.9, 0.02, 6, 48), inlayMat);
+    inlay2.rotation.x = Math.PI / 2;
+    inlay2.position.y = PORTAL.daisHeight + 0.012;
+    this.group.add(inlay2);
 
     // --- Ring -------------------------------------------------------------
     this.ringPivot.position.y = PORTAL.ringCenterY;
@@ -123,10 +125,9 @@ export class Portal {
       roughness: 0.42,
       metalness: 0.6,
       emissive: 0x3a2a8a,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.4,
     });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(PORTAL.ringRadius, PORTAL.ringTube, 14, 84), ringMat);
-    ring.castShadow = true;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(PORTAL.ringRadius, PORTAL.ringTube, 12, 72), ringMat);
     this.ringPivot.add(ring);
 
     this.energyMat = new THREE.MeshBasicMaterial({
@@ -137,7 +138,7 @@ export class Portal {
       depthWrite: false,
       fog: false,
     });
-    const energyRing = new THREE.Mesh(new THREE.TorusGeometry(PORTAL.ringRadius, PORTAL.ringTube + 0.05, 10, 84), this.energyMat);
+    const energyRing = new THREE.Mesh(new THREE.TorusGeometry(PORTAL.ringRadius, PORTAL.ringTube + 0.06, 10, 72), this.energyMat);
     this.ringPivot.add(energyRing);
 
     // Swirling membrane inside the ring.
@@ -156,15 +157,15 @@ export class Portal {
       side: THREE.DoubleSide,
       fog: false,
     });
-    const membrane = new THREE.Mesh(new THREE.CircleGeometry(PORTAL.ringRadius - PORTAL.ringTube, 64), this.membraneMat);
+    const membrane = new THREE.Mesh(new THREE.CircleGeometry(PORTAL.ringRadius - PORTAL.ringTube + 0.08, 48), this.membraneMat);
     this.ringPivot.add(membrane);
 
     this.halo = createGlowSprite(HALO_DORMANT.clone(), 7, 0.22);
+    this.haloMat = this.halo.material as THREE.SpriteMaterial;
     this.ringPivot.add(this.halo);
 
-    // --- Glyphs (one per fragment) ---------------------------------------
+    // --- Glyphs (one per mote) ---------------------------------------------
     const glyphGeo = new THREE.OctahedronGeometry(0.14, 0);
-    const glyphRadius = PORTAL.ringRadius + 0.62;
     for (let i = 0; i < 8; i++) {
       const mat = new THREE.MeshStandardMaterial({
         color: 0x14122c,
@@ -182,10 +183,9 @@ export class Portal {
     this.glyphPivot.position.y = PORTAL.ringCenterY;
     this.glyphPivot.position.z = 0.02;
     this.group.add(this.glyphPivot);
-    void glyphRadius;
 
-    // --- Light + beam -----------------------------------------------------
-    this.light = new THREE.PointLight(LIGHT_DORMANT.clone(), 28, 28, 2);
+    // --- Light + beam ------------------------------------------------------
+    this.light = new THREE.PointLight(LIGHT_DORMANT.clone(), 16, 22, 2);
     this.light.position.set(0, PORTAL.ringCenterY, 0.8);
     this.group.add(this.light);
 
@@ -198,15 +198,15 @@ export class Portal {
       side: THREE.DoubleSide,
       fog: false,
     });
-    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 1.1, 26, 24, 1, true), this.beamMat);
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 1.05, 26, 20, 1, true), this.beamMat);
     this.beam.position.y = PORTAL.ringCenterY + 13;
     this.beam.scale.y = 0.001;
     this.beam.visible = false;
     this.group.add(this.beam);
 
-    // Ring side pillars so the player cannot walk through the frame.
-    physics.addFixedCuboid(PORTAL.x - PORTAL.ringRadius, PORTAL.y + 1.3, PORTAL.z, 0.28, 1.3, 0.28);
-    physics.addFixedCuboid(PORTAL.x + PORTAL.ringRadius, PORTAL.y + 1.3, PORTAL.z, 0.28, 1.3, 0.28);
+    // Side pillars so the wanderer cannot slip through the frame.
+    physics.addFixedCuboid(PORTAL.x - PORTAL.ringRadius, PORTAL.y + 1.3, PORTAL.z, 0.26, 1.3, 0.26);
+    physics.addFixedCuboid(PORTAL.x + PORTAL.ringRadius, PORTAL.y + 1.3, PORTAL.z, 0.26, 1.3, 0.26);
 
     scene.add(this.group);
     this.updateGlyphs();
@@ -227,7 +227,7 @@ export class Portal {
     });
   }
 
-  /** Called when the eighth fragment is recovered. Silent restores a saved run. */
+  /** Called when the eighth mote is recovered. Silent restores a saved run. */
   awaken(silent = false): void {
     if (this.active) return;
     this.active = true;
@@ -238,9 +238,10 @@ export class Portal {
       this.updateGlyphs();
       return;
     }
+    this.triggered = false;
     gsap.killTweensOf(this);
-    gsap.to(this, { activation: 1, duration: 2.6, ease: 'power2.inOut' });
-    gsap.to(this, { spinSpeed: 1.15, duration: 2.6, ease: 'power2.inOut' });
+    gsap.to(this, { activation: 1, duration: 2.4, ease: 'power2.inOut' });
+    gsap.to(this, { spinSpeed: 1.15, duration: 2.4, ease: 'power2.inOut' });
     this.audio.portalAwaken();
     this.events.emit('portal:awakened', {});
   }
@@ -257,15 +258,15 @@ export class Portal {
     (this.membraneMat.uniforms.uColorA.value as THREE.Color).lerpColors(DORMANT_A, ACTIVE_A, a);
     (this.membraneMat.uniforms.uColorB.value as THREE.Color).lerpColors(DORMANT_B, ACTIVE_B, a);
 
-    this.energyMat.opacity = lerp(0.3, 0.6, a);
+    this.energyMat.opacity = lerp(0.3, 0.62, a);
     this.energyMat.color.lerpColors(ENERGY_DORMANT, ENERGY_ACTIVE, a);
 
-    this.light.intensity = lerp(28, 80, a) + Math.sin(time * 2.2) * 3 * a;
+    this.light.intensity = lerp(16, 46, a) + Math.sin(time * 2.2) * 2.5 * a;
     this.light.color.lerpColors(LIGHT_DORMANT, LIGHT_ACTIVE, a);
 
-    this.halo.material.color.lerpColors(HALO_DORMANT, HALO_ACTIVE, a);
-    this.halo.material.opacity = lerp(0.2, 0.2, a);
-    this.halo.scale.setScalar(lerp(6.5, 8.0, a));
+    this.haloMat.color.lerpColors(HALO_DORMANT, HALO_ACTIVE, a);
+    this.haloMat.opacity = lerp(0.22, 0.3, a);
+    this.halo.scale.setScalar(lerp(6.5, 8.2, a) + Math.sin(time * 1.8) * 0.25 * a);
 
     this.beamMat.opacity = a * 0.1;
     this.beam.scale.y = Math.max(0.001, a);
@@ -273,19 +274,21 @@ export class Portal {
 
     if (!playerPos) return 'idle';
     const dist = playerPos.distanceTo(this.ringCenter);
-    if (this.active && dist < PORTAL_TRIGGER_RADIUS) {
+    if (this.active && dist < PORTAL.triggerRadius) {
       if (!this.triggered) {
         this.triggered = true;
         this.events.emit('portal:entered', {});
       }
       return 'entered';
     }
-    if (dist < 6.5) return 'near';
+    // Re-arm the door after the wanderer steps well away from it.
+    if (dist > PORTAL.triggerRadius + 1.4) this.triggered = false;
+    if (dist < 6.2) return 'near';
     return 'idle';
   }
 
   private updateGlyphs(): void {
-    const radius = PORTAL.ringRadius + 0.62;
+    const radius = PORTAL.ringRadius + 0.58;
     for (const g of this.glyphs) {
       const angle = g.baseAngle + this.glyphAngle;
       g.mesh.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius, 0);
@@ -309,6 +312,5 @@ export class Portal {
     this.beam.visible = false;
     this.beam.scale.y = 0.001;
     this.beamMat.opacity = 0;
-    void this.tmpColor;
   }
 }

@@ -8,11 +8,12 @@ function must<T extends HTMLElement>(selector: string): T {
 }
 
 /**
- * Mobile controls: a floating joystick (left), a look-drag zone (right) and
- * Jump / Flip / Interact buttons. All input is forwarded to the shared Input.
+ * Mobile controls: drag anywhere to look, a floating joystick that appears
+ * where the left thumb lands, and Jump / Flip / Interact buttons.
  */
 export class TouchControls {
   private root = must('#touch');
+  private joyZone = must('#joy-zone');
   private joystick = must('#joystick');
   private knob = must('#joystick-knob');
   private lookZone = must('#look-zone');
@@ -25,6 +26,9 @@ export class TouchControls {
   private lookId: number | null = null;
   private lastLookX = 0;
   private lastLookY = 0;
+  private joyCx = 0;
+  private joyCy = 0;
+  private joyMax = 44;
 
   constructor(
     private input: Input,
@@ -57,16 +61,24 @@ export class TouchControls {
   private releaseAll(): void {
     this.joyId = null;
     this.lookId = null;
-    this.knob.style.transform = 'translate(0px, 0px)';
+    this.resetJoystick();
     this.input.setVirtualMove(0, 0, false);
     for (const code of ['Space', 'KeyQ', 'KeyE']) this.input.setVirtualDown(code, false);
+  }
+
+  private resetJoystick(): void {
+    this.joystick.classList.remove('active');
+    this.joystick.style.left = '';
+    this.joystick.style.top = '';
+    this.joystick.style.bottom = '';
+    this.knob.style.transform = 'translate(0px, 0px)';
   }
 
   private bindButton(btn: HTMLButtonElement, code: string): void {
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      btn.classList.add('pressed');
+      if (e.pointerType === 'touch') btn.classList.add('pressed');
       try {
         btn.setPointerCapture(e.pointerId);
       } catch {
@@ -74,7 +86,7 @@ export class TouchControls {
       }
       this.input.pressVirtual(code);
       this.input.setVirtualDown(code, true);
-      if (typeof navigator.vibrate === 'function') navigator.vibrate(8);
+      if (typeof navigator.vibrate === 'function') navigator.vibrate(6);
     });
     const release = (e: Event): void => {
       e.preventDefault();
@@ -91,35 +103,42 @@ export class TouchControls {
 
   private bindJoystick(): void {
     const update = (e: PointerEvent): void => {
-      const rect = this.joystick.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      let dx = e.clientX - cx;
-      let dy = e.clientY - cy;
-      const max = rect.width * 0.36;
+      let dx = e.clientX - this.joyCx;
+      let dy = e.clientY - this.joyCy;
       const len = Math.hypot(dx, dy);
-      if (len > max) {
-        dx = (dx / len) * max;
-        dy = (dy / len) * max;
+      if (len > this.joyMax) {
+        dx = (dx / len) * this.joyMax;
+        dy = (dy / len) * this.joyMax;
       }
       this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
-      this.input.setVirtualMove(dx / max, -dy / max, true);
+      this.input.setVirtualMove(dx / this.joyMax, -dy / this.joyMax, true);
     };
 
-    this.joystick.addEventListener('pointerdown', (e) => {
+    this.joyZone.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
       e.preventDefault();
       e.stopPropagation();
       if (this.joyId !== null) return;
       this.joyId = e.pointerId;
+      const rect = this.joyZone.getBoundingClientRect();
+      this.joyMax = Math.min(46, rect.width * 0.3);
+      // The joystick springs to where the thumb lands. It sits inside the joy
+      // zone, so its left/top are offsets from the zone, not from the screen.
+      const half = (this.joystick.offsetWidth || 118) / 2;
+      this.joyCx = Math.min(Math.max(e.clientX, rect.left + half), rect.right - half);
+      this.joyCy = Math.min(Math.max(e.clientY, rect.top + half), rect.bottom - half);
+      this.joystick.style.left = `${this.joyCx - rect.left - half}px`;
+      this.joystick.style.top = `${this.joyCy - rect.top - half}px`;
+      this.joystick.style.bottom = 'auto';
       this.joystick.classList.add('active');
       try {
-        this.joystick.setPointerCapture(e.pointerId);
+        this.joyZone.setPointerCapture(e.pointerId);
       } catch {
         // ignore
       }
       update(e);
     });
-    this.joystick.addEventListener('pointermove', (e) => {
+    this.joyZone.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.joyId) return;
       e.preventDefault();
       update(e);
@@ -127,16 +146,16 @@ export class TouchControls {
     const end = (e: PointerEvent): void => {
       if (e.pointerId !== this.joyId) return;
       this.joyId = null;
-      this.joystick.classList.remove('active');
-      this.knob.style.transform = 'translate(0px, 0px)';
+      this.resetJoystick();
       this.input.setVirtualMove(0, 0, false);
     };
-    this.joystick.addEventListener('pointerup', end);
-    this.joystick.addEventListener('pointercancel', end);
+    this.joyZone.addEventListener('pointerup', end);
+    this.joyZone.addEventListener('pointercancel', end);
   }
 
   private bindLookZone(): void {
     this.lookZone.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
       e.preventDefault();
       if (this.lookId !== null) return;
       this.lookId = e.pointerId;

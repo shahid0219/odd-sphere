@@ -16,15 +16,17 @@ export interface PlayerCommand {
   jumpHeld: boolean;
   flip: boolean;
   sprint: boolean;
+  /** Upward speed supplied by an updraft (0 when outside one). */
+  updraft: number;
 }
 
 /**
  * Kinematic character controller powered by Rapier.
  *
- * Movement is built to feel generous: coyote time, jump buffering, variable
- * jump height, strong air control and snappy falls. Gravity polarity can be
- * inverted: normal gravity lands on island tops, inverted gravity pulls the
- * wanderer up onto island undersides or over the top of a high island.
+ * Tuned to feel generous: coyote time, jump buffering, variable jump height,
+ * strong air control and snappy falls. Gravity polarity can be inverted at
+ * any time: normal gravity lands on island tops, inverted gravity pulls the
+ * wanderer up onto island undersides.
  */
 export class Player {
   readonly pos = new THREE.Vector3(START.x, START.y, START.z);
@@ -34,6 +36,8 @@ export class Player {
   /** 0 = normal, 1 = inverted. Smoothed for the camera roll and model flip. */
   flipT = 0;
   flipCount = 0;
+  /** True while an updraft is carrying the wanderer. */
+  lifting = false;
 
   readonly collider: RAPIER.Collider;
   private body: RAPIER.RigidBody;
@@ -44,7 +48,7 @@ export class Player {
   private jumpBufferTimer = 0;
   private jumpAge = 0;
   private respawnPoint = new THREE.Vector3(START.x, START.y, START.z);
-  private respawnLabel = 'Threshold Isle';
+  private respawnLabel = 'Threshold';
   private prevGrounded = false;
 
   constructor(
@@ -82,6 +86,7 @@ export class Player {
     this.flipCooldown = Math.max(0, this.flipCooldown - dt);
     this.ungroundTimer = Math.max(0, this.ungroundTimer - dt);
     this.jumpAge += dt;
+    this.lifting = false;
 
     if (cmd.flip && this.flipCooldown <= 0) this.setInverted(!this.inverted);
 
@@ -127,8 +132,17 @@ export class Player {
     if (this.inverted) this.vel.y = Math.min(this.vel.y, PLAYER.maxRise);
     else this.vel.y = Math.max(this.vel.y, -PLAYER.maxFall);
 
-    // Moving away from the current ground (jumping, or rising after a flip)
-    // must not be pulled back by snap-to-ground.
+    // Updraft (the Skywell): holds the wanderer inside the column and carries them up.
+    if (cmd.updraft > 0 && !this.inverted) {
+      this.vel.x = moveToward(this.vel.x, 0, 120 * dt);
+      this.vel.z = moveToward(this.vel.z, 0, 120 * dt);
+      this.vel.y = moveToward(this.vel.y, cmd.updraft, 95 * dt);
+      this.ungroundTimer = Math.max(this.ungroundTimer, 0.07);
+      if (this.vel.y > 0.5) this.lifting = true;
+    }
+
+    // Moving away from the current ground (jumping, rising after a flip or in
+    // an updraft) must not be pulled back by snap-to-ground.
     const movingAway = this.vel.y * upSign > 0.05;
     if (movingAway) this.controller.disableSnapToGround();
     else this.controller.enableSnapToGround(0.35);
@@ -158,13 +172,13 @@ export class Player {
     }
     this.prevGrounded = this.grounded;
 
-    // Inverted flight auto-reverts at the top of the play space so nobody can
+    // Safety net: inverted flight reverts above the sky ceiling so nobody can
     // drift away forever. The wanderer then falls back down under control.
     if (this.inverted && !this.grounded && this.pos.y > PLAYER.maxAltitude) {
       this.setInverted(false, false, true);
     }
 
-    // Fell into the void: return to the last activated checkpoint.
+    // Fell into the void: return to the last lit lantern.
     if (this.pos.y < PLAYER.voidY) this.respawn();
   }
 
@@ -199,6 +213,14 @@ export class Player {
   setRespawnPoint(x: number, y: number, z: number, label: string): void {
     this.respawnPoint.set(x, y, z);
     this.respawnLabel = label;
+  }
+
+  /** Teleports to a spawn point without emitting a respawn event. */
+  placeAt(x: number, y: number, z: number): void {
+    this.teleport(x, y, z);
+    this.inverted = false;
+    this.flipT = 0;
+    this.body.setTranslation({ x, y, z }, true);
   }
 
   respawn(): void {
@@ -239,7 +261,7 @@ export class Player {
     this.flipCount = 0;
     this.flipCooldown = 0.3;
     this.respawnPoint.set(START.x, START.y, START.z);
-    this.respawnLabel = 'Threshold Isle';
+    this.respawnLabel = 'Threshold';
     this.teleport(START.x, START.y, START.z);
     this.events.emit('gravity:changed', { inverted: false });
   }

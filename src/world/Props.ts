@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import type { Exclusion, IslandDef } from '../game/config';
 import type { AudioEngine } from '../core/Audio';
-import { createRng, hashString, randRange } from '../utils/rng';
+import { createRng, randRange } from '../utils/rng';
 import { TAU, damp } from '../utils/math';
+import { createGlowSprite } from '../utils/textures';
 
-interface Crystal {
-  mesh: THREE.Mesh;
-  material: THREE.MeshStandardMaterial;
-  baseIntensity: number;
+interface ChimeCluster {
+  x: number;
+  y: number;
+  z: number;
+  halo: THREE.Sprite;
+  haloMat: THREE.SpriteMaterial;
   phase: number;
   proximity: number;
   cooldown: number;
@@ -39,11 +42,12 @@ function isExcluded(x: number, z: number, exclusions: Exclusion[], pad = 0): boo
 }
 
 /**
- * Decorative + ambient-interactive world dressing: glowing flora, resonance
- * crystals, floating debris and the shared point lights.
+ * World dressing built with shared materials and instancing: grass tufts,
+ * glowing mushrooms, resonance crystals that chime as you pass, old stone
+ * arches, drifting debris and the scene lights.
  */
 export class Props {
-  private crystals: Crystal[] = [];
+  private clusters: ChimeCluster[] = [];
   private debris: Debris[] = [];
   private debrisMesh: THREE.InstancedMesh;
   private dummy = new THREE.Object3D();
@@ -53,25 +57,73 @@ export class Props {
     islands: IslandDef[],
     exclusions: Exclusion[],
     private audio: AudioEngine,
-    shadows: boolean,
   ) {
     const rng = createRng(424242);
 
-    // ---------------------------------------------------------- Flora ----
+    // ------------------------------------------------------------ Lights ---
+    scene.add(new THREE.HemisphereLight(0x9aa8ff, 0x2c2056, 1.75));
+    const key = new THREE.DirectionalLight(0xffd7b0, 2.0);
+    key.position.set(-22, 34, 18);
+    key.target.position.set(0, 4, -8);
+    scene.add(key.target, key);
+    const fill = new THREE.DirectionalLight(0x5fd6ff, 0.95);
+    fill.position.set(26, 10, -30);
+    fill.target.position.set(0, 4, 0);
+    scene.add(fill.target, fill);
+
+    // ------------------------------------------------------------- Grass ---
+    const tuftGeo = new THREE.ConeGeometry(0.055, 0.5, 4, 1);
+    tuftGeo.translate(0, 0.25, 0);
+    const tuftMat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, flatShading: true });
+    const tuftPositions: Array<{ x: number; y: number; z: number; s: number; sy: number; rot: number; c: THREE.Color }> = [];
+    const grassPalette = [new THREE.Color('#2e8f8a'), new THREE.Color('#3fb3b0'), new THREE.Color('#2a6f8f'), new THREE.Color('#58c9b8')];
+    for (const isle of islands) {
+      const count = Math.round(isle.radius * 9);
+      for (let i = 0; i < count; i++) {
+        const a = rng() * TAU;
+        const rr = Math.sqrt(rng()) * isle.radius * 0.88;
+        const x = isle.x + Math.cos(a) * rr;
+        const z = isle.z + Math.sin(a) * rr;
+        if (isExcluded(x, z, exclusions, 0.2)) continue;
+        tuftPositions.push({
+          x,
+          y: isle.y,
+          z,
+          s: randRange(rng, 0.7, 1.3),
+          sy: randRange(rng, 0.7, 1.5),
+          rot: rng() * TAU,
+          c: grassPalette[Math.floor(rng() * grassPalette.length)],
+        });
+      }
+    }
+    const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, Math.max(1, tuftPositions.length));
+    tufts.frustumCulled = false;
+    tuftPositions.forEach((t, i) => {
+      this.dummy.position.set(t.x, t.y, t.z);
+      this.dummy.rotation.set(0, t.rot, 0);
+      this.dummy.scale.set(t.s, t.sy, t.s);
+      this.dummy.updateMatrix();
+      tufts.setMatrixAt(i, this.dummy.matrix);
+      tufts.setColorAt(i, t.c);
+    });
+    tufts.count = tuftPositions.length;
+    if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
+    scene.add(tufts);
+
+    // -------------------------------------------------------- Mushrooms ---
     const stemGeo = new THREE.CylinderGeometry(0.035, 0.06, 1, 5);
     stemGeo.translate(0, 0.5, 0);
     const capGeo = new THREE.SphereGeometry(1, 8, 5, 0, TAU, 0, Math.PI / 2);
-    const stemMat = new THREE.MeshStandardMaterial({ color: 0x2b2a4f, roughness: 0.9, emissive: 0x0a1a22, emissiveIntensity: 0.5 });
-    const cyanMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#3fd9ff').multiplyScalar(2.0) });
-    const amberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb45e').multiplyScalar(2.0) });
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x2b2a4f, roughness: 0.9, flatShading: true });
+    const cyanMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.85, 1.0).multiplyScalar(2.0) });
+    const amberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.7, 0.37).multiplyScalar(2.0) });
 
     interface Shroom {
       x: number; y: number; z: number; h: number; r: number; amber: boolean;
     }
     const shrooms: Shroom[] = [];
-
     for (const isle of islands) {
-      const clusters = Math.max(2, Math.round(isle.radius * 0.55));
+      const clusters = Math.max(2, Math.round(isle.radius * 0.45));
       for (let c = 0; c < clusters; c++) {
         let cx = 0;
         let cz = 0;
@@ -90,20 +142,11 @@ export class Props {
           const rr = randRange(rng, 0.1, 0.55);
           const x = cx + Math.cos(a) * rr;
           const z = cz + Math.sin(a) * rr;
-          // Keep inside the island's walkable disc.
           if (Math.hypot(x - isle.x, z - isle.z) > isle.radius * 0.9) continue;
-          shrooms.push({
-            x,
-            y: isle.y,
-            z,
-            h: randRange(rng, 0.3, 0.95),
-            r: randRange(rng, 0.11, 0.24),
-            amber: rng() < 0.3,
-          });
+          shrooms.push({ x, y: isle.y, z, h: randRange(rng, 0.3, 0.9), r: randRange(rng, 0.11, 0.23), amber: rng() < 0.32 });
         }
       }
     }
-
     const cyanShrooms = shrooms.filter((s) => !s.amber);
     const amberShrooms = shrooms.filter((s) => s.amber);
     const stems = new THREE.InstancedMesh(stemGeo, stemMat, Math.max(1, shrooms.length));
@@ -112,7 +155,6 @@ export class Props {
     stems.frustumCulled = false;
     cyanCaps.frustumCulled = false;
     amberCaps.frustumCulled = false;
-
     const place = (mesh: THREE.InstancedMesh, index: number, x: number, y: number, z: number, sx: number, sy: number, sz: number): void => {
       this.dummy.position.set(x, y, z);
       this.dummy.rotation.set(0, 0, 0);
@@ -120,21 +162,30 @@ export class Props {
       this.dummy.updateMatrix();
       mesh.setMatrixAt(index, this.dummy.matrix);
     };
-
     shrooms.forEach((s, i) => place(stems, i, s.x, s.y, s.z, 1, s.h, 1));
     cyanShrooms.forEach((s, i) => place(cyanCaps, i, s.x, s.y + s.h, s.z, s.r, s.r * 0.72, s.r));
     amberShrooms.forEach((s, i) => place(amberCaps, i, s.x, s.y + s.h, s.z, s.r, s.r * 0.72, s.r));
     stems.count = shrooms.length;
     cyanCaps.count = cyanShrooms.length;
     amberCaps.count = amberShrooms.length;
-    stems.instanceMatrix.needsUpdate = true;
     cyanCaps.instanceMatrix.needsUpdate = true;
     amberCaps.instanceMatrix.needsUpdate = true;
     scene.add(stems, cyanCaps, amberCaps);
 
-    // ------------------------------------------------------- Crystals ----
+    // --------------------------------------------------------- Crystals ---
     const crystalGeo = new THREE.OctahedronGeometry(0.32, 0);
-    const crystalColors = ['#3fe6ff', '#ffb45e', '#a98bff'];
+    const crystalPalette = ['#3fe6ff', '#ffb45e', '#a98bff'];
+    const crystalMats = crystalPalette.map(
+      (color) =>
+        new THREE.MeshStandardMaterial({
+          color: 0x0f2433,
+          emissive: new THREE.Color(color),
+          emissiveIntensity: 0.95,
+          roughness: 0.18,
+          metalness: 0.25,
+          flatShading: true,
+        }),
+    );
     islands.forEach((isle, isleIndex) => {
       const clusters = isle.radius > 5 ? 2 : 1;
       for (let c = 0; c < clusters; c++) {
@@ -143,48 +194,69 @@ export class Props {
         let ok = false;
         for (let attempt = 0; attempt < 14 && !ok; attempt++) {
           const a = rng() * TAU;
-          const rr = randRange(rng, 0.25, 0.68) * isle.radius;
+          const rr = randRange(rng, 0.3, 0.7) * isle.radius;
           cx = isle.x + Math.cos(a) * rr;
           cz = isle.z + Math.sin(a) * rr;
           ok = !isExcluded(cx, cz, exclusions, 1.0);
         }
         if (!ok) continue;
-        const color = crystalColors[(isleIndex + c) % crystalColors.length];
+        const colorIdx = (isleIndex + c) % crystalMats.length;
         const shards = 2 + Math.floor(rng() * 2);
         for (let i = 0; i < shards; i++) {
           const a = rng() * TAU;
           const rr = i === 0 ? 0 : randRange(rng, 0.35, 0.7);
-          const sx = randRange(rng, 0.65, 1.05);
-          const sy = randRange(rng, 2.0, 3.4);
-          const sz = randRange(rng, 0.65, 1.05);
-          const material = new THREE.MeshStandardMaterial({
-            color: 0x0f2433,
-            emissive: new THREE.Color(color),
-            emissiveIntensity: 0.85,
-            roughness: 0.18,
-            metalness: 0.25,
-            flatShading: true,
-          });
-          const mesh = new THREE.Mesh(crystalGeo, material);
+          const sx = randRange(rng, 1.0, 1.55);
+          const sy = randRange(rng, 2.6, 4.0);
+          const sz = randRange(rng, 1.0, 1.55);
+          const mesh = new THREE.Mesh(crystalGeo, crystalMats[colorIdx]);
           mesh.scale.set(sx, sy, sz);
-          mesh.position.set(cx + Math.cos(a) * rr, isle.y + 0.32 * sy * 0.82, cz + Math.sin(a) * rr);
+          mesh.position.set(cx + Math.cos(a) * rr, isle.y + 0.32 * sy * 0.55, cz + Math.sin(a) * rr);
           mesh.rotation.set(randRange(rng, -0.22, 0.22), rng() * TAU, randRange(rng, -0.22, 0.22));
-          mesh.castShadow = shadows;
           scene.add(mesh);
-          this.crystals.push({
-            mesh,
-            material,
-            baseIntensity: 0.85,
-            phase: rng() * TAU,
-            proximity: 0,
-            cooldown: rng() * 3,
-          });
         }
+        const halo = createGlowSprite(new THREE.Color(crystalPalette[colorIdx]), 2.4, 0.2);
+        halo.position.set(cx, isle.y + 1.0, cz);
+        scene.add(halo);
+        this.clusters.push({
+          x: cx,
+          y: isle.y + 1.0,
+          z: cz,
+          halo,
+          haloMat: halo.material as THREE.SpriteMaterial,
+          phase: rng() * TAU,
+          proximity: 0,
+          cooldown: rng() * 3,
+        });
       }
     });
 
-    // --------------------------------------------------------- Debris ----
-    const debrisCount = 72;
+    // ------------------------------------------------------ Stone arches ---
+    const archMat = new THREE.MeshStandardMaterial({ color: 0x231d48, roughness: 0.9, metalness: 0.06, flatShading: true });
+    const postGeo = new THREE.BoxGeometry(0.42, 3.4, 0.42);
+    const lintelGeo = new THREE.BoxGeometry(2.6, 0.42, 0.5);
+    const arches: Array<{ x: number; y: number; z: number; yaw: number }> = [
+      { x: -6.6, y: 0, z: 2.9, yaw: 0.75 },
+      { x: -15.4, y: 0.7, z: 5.6, yaw: 0.35 },
+    ];
+    for (const a of arches) {
+      const g = new THREE.Group();
+      g.position.set(a.x, a.y, a.z);
+      g.rotation.y = a.yaw;
+      for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(postGeo, archMat);
+        post.position.set(side * 1.05, 1.7, 0);
+        post.rotation.z = side * 0.05;
+        g.add(post);
+      }
+      const lintel = new THREE.Mesh(lintelGeo, archMat);
+      lintel.position.y = 3.55;
+      lintel.rotation.z = 0.04;
+      g.add(lintel);
+      scene.add(g);
+    }
+
+    // ----------------------------------------------------------- Debris ---
+    const debrisCount = 54;
     const debrisGeo = new THREE.IcosahedronGeometry(1, 0);
     const debrisMat = new THREE.MeshStandardMaterial({ color: 0x2b2554, roughness: 0.95, flatShading: true });
     this.debrisMesh = new THREE.InstancedMesh(debrisGeo, debrisMat, debrisCount);
@@ -195,67 +267,34 @@ export class Props {
         cx: isle.x,
         cy: isle.y - isle.depth * 0.55,
         cz: isle.z,
-        radius: isle.radius * randRange(rng, 1.12, 1.95),
+        radius: isle.radius * randRange(rng, 1.12, 1.9),
         angle: rng() * TAU,
-        speed: randRange(rng, 0.025, 0.085) * (rng() < 0.5 ? 1 : -1),
-        y: randRange(rng, -isle.depth * 0.35, 1.4),
-        bobAmp: randRange(rng, 0.25, 0.8),
+        speed: randRange(rng, 0.025, 0.08) * (rng() < 0.5 ? 1 : -1),
+        y: randRange(rng, -isle.depth * 0.35, 1.3),
+        bobAmp: randRange(rng, 0.25, 0.75),
         bobSpeed: randRange(rng, 0.3, 0.8),
         phase: rng() * TAU,
-        scale: randRange(rng, 0.12, 0.55),
+        scale: randRange(rng, 0.12, 0.5),
         rotSpeed: randRange(rng, -0.4, 0.4),
       });
     }
     scene.add(this.debrisMesh);
-
-    // --------------------------------------------------------- Lights ----
-    const hemi = new THREE.HemisphereLight(0x8f9bff, 0x241a48, 1.35);
-    scene.add(hemi);
-
-    const key = new THREE.DirectionalLight(0xffd7b0, 2.0);
-    key.position.set(-22, 34, 18);
-    key.target.position.set(2, 4, -8);
-    scene.add(key.target);
-    if (shadows) {
-      key.castShadow = true;
-      key.shadow.mapSize.set(2048, 2048);
-      key.shadow.camera.left = -34;
-      key.shadow.camera.right = 34;
-      key.shadow.camera.top = 34;
-      key.shadow.camera.bottom = -34;
-      key.shadow.camera.near = 1;
-      key.shadow.camera.far = 110;
-      key.shadow.bias = -0.0006;
-      key.shadow.normalBias = 0.04;
-    }
-    scene.add(key);
-
-    const fill = new THREE.DirectionalLight(0x5fd6ff, 0.85);
-    fill.position.set(26, 10, -30);
-    fill.target.position.set(0, 4, 0);
-    scene.add(fill.target, fill);
   }
 
   update(dt: number, time: number, playerPos: THREE.Vector3): void {
-
-    // Resonance crystals pulse and chime when the wanderer passes.
-    for (const c of this.crystals) {
+    // Resonance crystals glow and chime as the wanderer passes.
+    for (const c of this.clusters) {
       c.cooldown -= dt;
-      const dx = c.mesh.position.x - playerPos.x;
-      const dy = c.mesh.position.y - playerPos.y;
-      const dz = c.mesh.position.z - playerPos.z;
-      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      const target = dist < 5.5 ? 1 : 0;
+      const dist = Math.hypot(c.x - playerPos.x, c.y - playerPos.y, c.z - playerPos.z);
+      const target = dist < 6 ? 1 : 0;
       c.proximity = damp(c.proximity, target, 3, dt);
-      if (dist < 4.2 && c.cooldown <= 0) {
-        c.cooldown = 5.5;
+      if (dist < 4.4 && c.cooldown <= 0) {
+        c.cooldown = 6;
         this.audio.resonance();
       }
       const pulse = 0.5 + 0.5 * Math.sin(time * 1.6 + c.phase);
-      c.material.emissiveIntensity = c.baseIntensity + pulse * 0.35 + c.proximity * 2.0;
-      const s = 1 + c.proximity * 0.04 * (0.5 + pulse);
-      c.mesh.scale.x = c.mesh.scale.x; // keep base scale; pulse via emissive only
-      void s;
+      c.haloMat.opacity = 0.14 + pulse * 0.06 + c.proximity * 0.3;
+      c.halo.scale.setScalar(1.9 + pulse * 0.25 + c.proximity * 0.9);
     }
 
     // Floating debris drifts around each island.
@@ -274,9 +313,4 @@ export class Props {
     }
     this.debrisMesh.instanceMatrix.needsUpdate = true;
   }
-}
-
-/** Deterministic seed helper for other world builders. */
-export function seedFor(text: string): number {
-  return hashString(text);
 }

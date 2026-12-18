@@ -1,8 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { QualityTier } from '../game/config';
 
 export interface RendererOptions {
@@ -10,6 +6,8 @@ export interface RendererOptions {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   quality: QualityTier;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
 }
 
 /** Chooses a quality tier from the URL (?quality=) or the device profile. */
@@ -29,18 +27,27 @@ export function detectQuality(): QualityTier {
 }
 
 /**
- * Owns the WebGL renderer, tone mapping and the bloom pipeline.
- * Falls back to direct rendering on low-tier devices.
+ * Owns the WebGL renderer. There is no post-processing chain and no real-time
+ * shadow map: glow comes from additive materials and vertex colour, which
+ * keeps the frame time low on phones and integrated GPUs.
+ *
+ * The pixel ratio adapts to the measured frame time, and a lost WebGL context
+ * is reported to the game so it can recover instead of freezing.
  */
 export class Renderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly quality: QualityTier;
-  private composer: EffectComposer | null = null;
-  private bloom: UnrealBloomPass | null = null;
+
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private width = 1;
   private height = 1;
+  private dprCap: number;
+  private dpr: number;
+  private fixedDpr: boolean;
+  private dprChanges = 0;
+  private frameTime = 1 / 60;
+  private adaptTimer = 0;
 
   constructor(opts: RendererOptions) {
     this.scene = opts.scene;
@@ -62,54 +69,72 @@ export class Renderer {
     this.renderer = renderer;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.shadowMap.enabled = opts.quality === 'high';
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMappingExposure = 1.16;
+    renderer.shadowMap.enabled = false;
     renderer.setClearColor(0x06050f, 1);
 
-    if (opts.quality !== 'low') {
-      const composer = new EffectComposer(renderer);
-      composer.addPass(new RenderPass(opts.scene, opts.camera));
-      const bloom = new UnrealBloomPass(
-        new THREE.Vector2(1, 1),
-        opts.quality === 'high' ? 0.62 : 0.5,
-        opts.quality === 'high' ? 0.55 : 0.45,
-        opts.quality === 'high' ? 0.78 : 0.82,
-      );
-      composer.addPass(bloom);
-      composer.addPass(new OutputPass());
-      this.composer = composer;
-      this.bloom = bloom;
+    const deviceDpr = window.devicePixelRatio || 1;
+    if (opts.quality === 'high') this.dprCap = Math.min(deviceDpr, 1.75);
+    else if (opts.quality === 'medium') this.dprCap = Math.min(deviceDpr, 1.35);
+    else this.dprCap = Math.min(deviceDpr, 1);
+    // Optional fixed pixel ratio (?dpr=1.5) disables the adaptive scaling.
+    let requested = 0;
+    try {
+      requested = Number(new URLSearchParams(window.location.search).get('dpr') ?? 0);
+    } catch {
+      requested = 0;
     }
+    this.fixedDpr = Number.isFinite(requested) && requested >= 0.5 && requested <= 3;
+    this.dpr = this.fixedDpr ? requested : this.dprCap;
+
+    opts.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      opts.onContextLost?.();
+    });
+    opts.canvas.addEventListener('webglcontextrestored', () => {
+      opts.onContextRestored?.();
+    });
   }
 
   get pixelRatio(): number {
-    const dpr = window.devicePixelRatio || 1;
-    if (this.quality === 'high') return Math.min(dpr, 2);
-    if (this.quality === 'medium') return Math.min(dpr, 1.5);
-    return Math.min(dpr, 1);
+    return this.dpr;
   }
 
   resize(width: number, height: number): void {
     this.width = Math.max(1, Math.floor(width));
     this.height = Math.max(1, Math.floor(height));
-    const pr = this.pixelRatio;
-    this.renderer.setPixelRatio(pr);
+    this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.width, this.height, false);
-    if (this.composer) {
-      this.composer.setPixelRatio(pr);
-      this.composer.setSize(this.width, this.height);
-      this.bloom?.setSize(this.width * pr, this.height * pr);
+  }
+
+  /**
+   * Watches frame time and lowers the pixel ratio when the device cannot keep
+   * up. Called once per rendered frame with the real frame delta.
+   */
+  adapt(dt: number): void {
+    if (this.fixedDpr) return;
+    if (!(dt > 0) || dt > 0.5) return;
+    this.frameTime = this.frameTime * 0.92 + dt * 0.08;
+    this.adaptTimer += dt;
+    if (this.adaptTimer < 1.4) return;
+    this.adaptTimer = 0;
+    const fps = 1 / this.frameTime;
+    const minDpr = 0.7;
+    if (fps < 44 && this.dpr > minDpr + 0.02) {
+      this.dpr = Math.max(minDpr, this.dpr * 0.86);
+      this.dprChanges++;
+      this.resize(this.width, this.height);
+    } else if (fps > 57 && this.dpr < this.dprCap - 0.02 && this.dprChanges < 2) {
+      this.dpr = Math.min(this.dprCap, this.dpr * 1.07);
+      this.resize(this.width, this.height);
     }
   }
 
   render(): void {
-    if (this.composer) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera);
   }
 
   dispose(): void {
-    this.composer?.dispose();
     this.renderer.dispose();
   }
 }

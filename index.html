@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#06050f" />
     <meta
       name="description"
-      content="ODDSPHERE — an atmospheric 3D exploration game set in a universe with unusual gravity. Recover the energy fragments and wake the ancient portal."
+      content="ODDSPHERE — explore a small floating world where gravity is a choice. Ring the bell, ride the sky, wake the door."
     />
-    <title>ODDSPHERE — An Exploration in Unusual Gravity</title>
+    <title>ODDSPHERE</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   </head>
   <body>
@@ -19,168 +19,94 @@
 
       <!-- Loading -->
       <section id="loading" class="overlay" aria-live="polite">
-        <div class="loading-inner">
-          <p class="eyebrow">An exploration in unusual gravity</p>
-          <h1 class="wordmark">ODDSPHERE</h1>
-          <div class="loader"><span id="loading-bar"></span></div>
-          <p id="loading-status" class="status">Waking the sphere…</p>
+        <div class="load-inner">
+          <span class="mark">ODDSPHERE</span>
+          <div class="load-line"><span id="loading-bar"></span></div>
         </div>
       </section>
 
-      <!-- Intro -->
-      <section id="intro" class="overlay hidden" aria-labelledby="intro-title">
-        <div class="intro-inner">
-          <p class="eyebrow reveal">An exploration in unusual gravity</p>
-          <h1 id="intro-title" class="wordmark reveal">ODDSPHERE</h1>
-          <p class="tagline reveal">The sky forgot which way is down.</p>
-          <p class="lede reveal">
-            Eight energy fragments lie scattered across the floating isles. Recover them, wake the ancient portal on
-            The Veil, and step through. Light the beacons to save your place. Collected fragments stay with you.
-          </p>
-
-          <div class="controls-grid controls-desktop reveal" aria-label="Controls">
-            <div class="ctrl"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move</span></div>
-            <div class="ctrl"><kbd>Mouse</kbd><span>Look</span></div>
-            <div class="ctrl"><kbd>Space</kbd><span>Jump</span></div>
-            <div class="ctrl accent"><kbd>Q</kbd><span>Invert gravity</span></div>
-            <div class="ctrl"><kbd>Shift</kbd><span>Sprint</span></div>
-            <div class="ctrl"><kbd>E</kbd><span>Listen</span></div>
-          </div>
-          <div class="controls-grid controls-touch reveal" aria-label="Controls">
-            <div class="ctrl"><kbd>Left stick</kbd><span>Move</span></div>
-            <div class="ctrl"><kbd>Drag</kbd><span>Look</span></div>
-            <div class="ctrl"><kbd>Jump</kbd><span>Leap</span></div>
-            <div class="ctrl accent"><kbd>Flip</kbd><span>Invert gravity</span></div>
-            <div class="ctrl"><kbd>Listen</kbd><span>Read stones</span></div>
-          </div>
-
-          <button id="btn-enter" class="btn primary reveal" type="button">Enter the sphere</button>
-          <p class="fineprint reveal">Headphones recommended · Desktop and touch supported</p>
+      <!-- Title: the world stays visible; only a small mark and one line -->
+      <section id="title" class="hidden" aria-label="ODDSPHERE">
+        <div class="title-block">
+          <span class="mark title-mark">ODDSPHERE</span>
+          <span id="title-hint" class="title-hint">Click to wake</span>
         </div>
       </section>
 
-      <!-- HUD -->
+      <!-- In-game HUD: minimal and quiet -->
       <div id="hud" class="hidden">
-        <div class="hud-top">
-          <div class="hud-left">
-            <div class="brand-mini">ODDSPHERE</div>
-            <div class="fragments" id="fragments">
-              <span class="label">Energy fragments</span>
-              <span class="count"><b id="frag-count">0</b><i>/</i><span id="frag-total">8</span></span>
-              <div class="pips" id="frag-pips" aria-hidden="true"></div>
-            </div>
-            <div class="objective" id="objective" aria-live="polite">
-              <span class="obj-arrow" id="obj-arrow" aria-hidden="true">▲</span>
-              <span class="obj-copy">
-                <span class="obj-label" id="obj-label">Next fragment</span>
-                <b class="obj-target" id="obj-target">—</b>
-              </span>
-              <span class="obj-dist" id="obj-dist">0 m</span>
-            </div>
+        <div class="hud-corner hud-left">
+          <div id="motes" class="motes" aria-label="Lights recovered"></div>
+        </div>
+        <div class="hud-corner hud-right">
+          <div id="gravity" class="gravity" data-up="false" title="Gravity">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <path d="M12 3v13m0 0l-4.2-4.2M12 16l4.2-4.2M5 21h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
           </div>
-          <div class="hud-right">
-            <div class="gravity-pill" id="gravity-pill" data-state="normal" title="Current gravity">
-              <span class="g-arrow" aria-hidden="true">▾</span>
-              <span class="g-label">Gravity</span>
-              <b id="gravity-text">Down</b>
-            </div>
-            <button id="btn-sound" class="icon-btn" type="button" aria-label="Toggle sound" aria-pressed="false" title="Sound">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
-                <path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                <path class="slash" d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-              </svg>
-            </button>
-            <button id="btn-help" class="icon-btn" type="button" aria-label="Show controls" title="Controls">?</button>
-          </div>
+          <button id="btn-sound" class="glyph-btn" type="button" aria-label="Toggle sound" aria-pressed="false" title="Sound">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
+              <path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+              <path class="slash" d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </button>
         </div>
 
-        <div class="hud-bottom">
-          <div id="lore" class="lore hidden" aria-live="polite">
-            <span id="lore-title"></span>
-            <p id="lore-text"></p>
-          </div>
-          <div id="toasts" class="toasts" aria-live="polite"></div>
-          <div id="prompt" class="prompt hidden">
-            <kbd id="prompt-key">E</kbd>
-            <span id="prompt-label"></span>
-          </div>
+        <div id="whisper" class="whisper hidden" aria-live="polite"></div>
+
+        <div id="prompt" class="prompt hidden" aria-live="polite">
+          <kbd id="prompt-key">E</kbd>
+          <span id="prompt-label"></span>
         </div>
 
-        <div id="lock-hint" class="lock-hint hidden">Click the world to look around</div>
+        <div id="keys" class="keys hidden" aria-hidden="true">
+          <span class="key-hint" data-hint="move"><kbd>W A S D</kbd></span>
+          <span class="key-hint" data-hint="jump"><kbd>Space</kbd></span>
+          <span class="key-hint" data-hint="flip"><kbd>Q</kbd></span>
+          <span class="key-hint" data-hint="sprint"><kbd>Shift</kbd></span>
+        </div>
+
+        <div id="look-hint" class="look-hint hidden">Click to look around</div>
       </div>
 
       <!-- Touch controls -->
       <div id="touch" class="hidden" aria-hidden="true">
         <div id="look-zone" class="look-zone"></div>
-        <div id="joystick" class="joystick"><div id="joystick-knob" class="knob"></div></div>
+        <div id="joy-zone" class="joy-zone">
+          <div id="joystick" class="joystick"><div id="joystick-knob" class="knob"></div></div>
+        </div>
         <div class="touch-buttons">
           <button id="btn-interact" class="tbtn interact hidden" type="button">
-            <span class="tbtn-icon">◈</span><span id="btn-interact-label">Listen</span>
+            <span class="tbtn-icon">✦</span><span id="btn-interact-label">Ring</span>
           </button>
           <button id="btn-flip" class="tbtn flip" type="button">
-            <span class="tbtn-icon">⇅</span>Flip
+            <span class="tbtn-icon">⇅</span><span>Flip</span>
           </button>
           <button id="btn-jump" class="tbtn jump" type="button">
-            <span class="tbtn-icon">↑</span>Jump
+            <span class="tbtn-icon">↑</span><span>Jump</span>
           </button>
         </div>
       </div>
 
-      <!-- Help panel -->
-      <aside id="help" class="panel hidden" aria-label="Controls">
-        <div class="panel-head">
-          <span class="eyebrow">Field notes</span>
-          <button id="btn-help-close" class="icon-btn" type="button" aria-label="Close controls">×</button>
-        </div>
-        <h2>How to wander</h2>
-        <ul class="help-list">
-          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li>
-          <li><kbd>Mouse</kbd> Look around</li>
-          <li><kbd>Space</kbd> Jump</li>
-          <li><kbd>Shift</kbd> Sprint</li>
-          <li><kbd>Q</kbd> Invert gravity — fall upward</li>
-          <li><kbd>E</kbd> Listen to stones</li>
-          <li><kbd>H</kbd> Toggle this panel · <kbd>M</kbd> Mute sound</li>
-          <li><kbd>Esc</kbd> Release the mouse</li>
-        </ul>
-        <p class="help-note">
-          Inverted, you land on the underside of islands. Flip back above an island's top to drop onto it. Rising
-          inverted stops at the top of the sky and sets you down again.
-        </p>
-        <p class="help-note">
-          Lit beacons are checkpoints. If you fall into the void, you return to the last beacon you lit. Fragments,
-          beacons and stones are saved in this browser.
-        </p>
-        <p class="help-note touch-note">On touch screens: left stick to move, drag the right side to look, and use the buttons to jump, flip and listen.</p>
-      </aside>
-
       <!-- Completion -->
       <section id="complete" class="overlay hidden" aria-labelledby="complete-title">
         <div class="complete-inner">
-          <p class="eyebrow reveal">Portal activated</p>
-          <h1 id="complete-title" class="wordmark reveal">The Sphere Awakens</h1>
-          <p class="complete-text reveal">
-            You carried every scattered light home. Beyond the ring, something vast turns to look at you.
-          </p>
-          <div class="stats reveal">
-            <div class="stat"><span>Time</span><b id="stat-time">00:00</b></div>
-            <div class="stat"><span>Fragments</span><b id="stat-fragments">8 / 8</b></div>
-            <div class="stat"><span>Gravity shifts</span><b id="stat-flips">0</b></div>
-          </div>
-          <div class="complete-actions reveal">
-            <button id="btn-continue" class="btn primary" type="button">Keep exploring</button>
+          <span class="mark">ODDSPHERE</span>
+          <h1 id="complete-title">The sphere awakens</h1>
+          <p class="complete-line">You carried every scattered light home.</p>
+          <div class="complete-actions">
+            <button id="btn-continue" class="btn primary" type="button">Keep wandering</button>
             <button id="btn-restart" class="btn ghost" type="button" title="Clears saved progress">Begin again</button>
           </div>
         </div>
       </section>
 
-      <!-- Error -->
+      <!-- Error / recovery -->
       <section id="error" class="overlay hidden" role="alert">
         <div class="error-inner">
-          <p class="eyebrow">Signal lost</p>
-          <h1 class="wordmark small">ODDSPHERE</h1>
-          <p id="error-message" class="error-text">Something stopped the sphere from forming.</p>
+          <span class="mark">ODDSPHERE</span>
+          <p id="error-message" class="error-text">The sky could not take shape.</p>
           <button id="btn-retry" class="btn primary" type="button">Try again</button>
         </div>
       </section>

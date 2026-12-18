@@ -13,6 +13,8 @@ export class AudioEngine {
   private _muted = false;
   /** 0..1, how close the player is to the awakened portal. */
   private portalProximity = 0;
+  /** 0..1, how strongly an updraft is carrying the player. */
+  private liftAmount = 0;
 
   get muted(): boolean {
     return this._muted;
@@ -149,17 +151,18 @@ export class AudioEngine {
     }
   }
 
-  /** Modulates the ambient bed with gameplay state. */
-  update(dt: number, inverted: boolean, nearPortal: number): void {
+  /** Modulates the ambient bed with gameplay state (gravity, portal, updraft). */
+  update(dt: number, inverted: boolean, nearPortal: number, lift = 0): void {
     if (!this.ctx || !this.started) return;
     this.portalProximity += (nearPortal - this.portalProximity) * Math.min(1, dt * 2);
+    this.liftAmount += (lift - this.liftAmount) * Math.min(1, dt * 4);
     const t = this.ctx.currentTime;
     if (this.padFilter) {
-      const target = inverted ? 620 + this.portalProximity * 380 : 420 + this.portalProximity * 300;
+      const target = (inverted ? 620 : 420) + this.portalProximity * 300 + this.liftAmount * 260;
       this.padFilter.frequency.setTargetAtTime(target, t, 0.4);
     }
     if (this.windFilter) {
-      this.windFilter.frequency.setTargetAtTime(inverted ? 760 : 480, t, 0.6);
+      this.windFilter.frequency.setTargetAtTime((inverted ? 760 : 480) + this.liftAmount * 900, t, 0.25);
     }
   }
 
@@ -298,6 +301,41 @@ export class AudioEngine {
     this.tone({ freq: 659.25, dur: 0.5, gain: 0.09, type: 'sine' });
     this.tone({ freq: 987.77, dur: 0.7, gain: 0.07, type: 'sine', delay: 0.09 });
     this.tone({ freq: 1318.51, dur: 0.9, gain: 0.04, type: 'triangle', delay: 0.18 });
+  }
+
+  /** A deep inharmonic bell with long shimmering partials. */
+  bell(): void {
+    const base = 174.61;
+    const partials: Array<[number, number, number, OscillatorType]> = [
+      [1, 0.16, 4.2, 'sine'],
+      [2.0, 0.08, 3.2, 'sine'],
+      [2.76, 0.06, 2.4, 'sine'],
+      [4.07, 0.035, 1.8, 'sine'],
+      [5.4, 0.02, 1.2, 'triangle'],
+    ];
+    for (const [mult, gain, dur, type] of partials) {
+      this.tone({ freq: base * mult, dur, gain, attack: 0.008, type });
+      this.tone({ freq: base * mult * 1.003, dur: dur * 0.9, gain: gain * 0.5, attack: 0.008, type, delay: 0.012 });
+    }
+    this.tone({ freq: 70, to: 44, dur: 0.6, gain: 0.2, type: 'sine' });
+    this.noiseBurst({ dur: 0.5, gain: 0.05, freq: 2200, q: 0.9 });
+  }
+
+  /** Low rumble and grinding as the bridge stones rise. */
+  bridgeRumble(): void {
+    for (let i = 0; i < 5; i++) {
+      const delay = 0.1 + i * 0.22;
+      this.tone({ freq: 58 + i * 3, to: 40, dur: 1.5, gain: 0.14, attack: 0.12, type: 'sine', delay });
+      this.tone({ freq: 92 + i * 5, to: 66, dur: 1.1, gain: 0.05, attack: 0.08, type: 'triangle', delay });
+      this.noiseBurst({ dur: 0.9, gain: 0.06, freq: 240 + i * 30, q: 0.5, type: 'lowpass', delay });
+    }
+  }
+
+  /** A soft high chime when an echo mote speaks. */
+  whisper(): void {
+    this.tone({ freq: 987.77, dur: 1.4, gain: 0.05, attack: 0.05, type: 'sine' });
+    this.tone({ freq: 1318.51, dur: 1.7, gain: 0.03, attack: 0.06, type: 'sine', delay: 0.13 });
+    this.tone({ freq: 1975.53, dur: 1.1, gain: 0.014, attack: 0.08, type: 'sine', delay: 0.26 });
   }
 
   uiClick(): void {

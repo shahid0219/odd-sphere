@@ -1,18 +1,19 @@
 import * as THREE from 'three';
-import { CAMERA, START } from '../game/config';
+import { CAMERA, START, TITLE_FOCUS } from '../game/config';
 import type { Physics } from '../physics/Physics';
 import type { Player } from './Player';
 import { clamp, damp } from '../utils/math';
 
-export type CameraMode = 'title' | 'follow' | 'cinematic';
+export type CameraMode = 'title' | 'follow' | 'ending';
 
-const TITLE_FOCUS = new THREE.Vector3(2, 6.2, -8);
-const TITLE_FOV = 54;
-const CINEMATIC_FOV = 56;
+const TITLE_FOV = 50;
+const ENDING_FOV = 54;
 
 /**
- * Third-person orbit camera with pointer/touch look, collision pull-in,
- * a 180° roll when gravity inverts, plus title and completion orbits.
+ * Third-person camera. On the title screen it drifts slowly around the
+ * wanderer and the skyline; entering play lets the camera glide in behind
+ * the wanderer instead of cutting. Look, collision pull-in, the 180° roll
+ * when gravity inverts, sprint FOV and trauma-based shake all live here.
  */
 export class CameraRig {
   yaw: number = START.yaw;
@@ -24,22 +25,22 @@ export class CameraRig {
   private target = new THREE.Vector3();
   private desired = new THREE.Vector3();
   private dir = new THREE.Vector3();
-  private kickValue = 0;
-  private cineFocus = new THREE.Vector3();
-  private cineAngle = 0;
-  private titleAngle = 0.55;
+  private focus = new THREE.Vector3(TITLE_FOCUS.x, TITLE_FOCUS.y, TITLE_FOCUS.z);
+  private endFocus = new THREE.Vector3();
+  private endAngle = 0;
+  private trauma = 0;
   private currentFov = TITLE_FOV;
   private snapNext = false;
+  private rollCurrent = 0;
+  /** Seconds of a gentle glide after leaving the title. */
+  private enterBlend = 0;
 
-  constructor(
-    private camera: THREE.PerspectiveCamera,
-    private physics: Physics,
-  ) {
+  constructor(private camera: THREE.PerspectiveCamera) {
     this.camera.fov = TITLE_FOV;
     this.camera.updateProjectionMatrix();
     this.computeTitle(0, this.pos);
     this.camera.position.copy(this.pos);
-    this.camera.lookAt(TITLE_FOCUS);
+    this.camera.lookAt(this.focus);
   }
 
   setAspect(aspect: number): void {
@@ -48,20 +49,21 @@ export class CameraRig {
 
   setMode(mode: CameraMode): void {
     if (this.mode === mode) return;
+    if (mode === 'follow' && this.mode === 'title') this.enterBlend = 1.15;
     this.mode = mode;
-    if (mode === 'cinematic') {
-      this.cineAngle = Math.atan2(this.camera.position.x - this.cineFocus.x, this.camera.position.z - this.cineFocus.z);
+    if (mode === 'ending') {
+      this.endAngle = Math.atan2(this.camera.position.x - this.endFocus.x, this.camera.position.z - this.endFocus.z);
+      this.trauma = 0;
     }
   }
 
-  setCinematicFocus(point: THREE.Vector3): void {
-    this.cineFocus.copy(point);
+  setEndingFocus(point: THREE.Vector3): void {
+    this.endFocus.copy(point);
   }
 
   resetView(yaw = START.yaw, pitch = START.pitch): void {
     this.yaw = yaw;
     this.pitch = pitch;
-    this.kickValue = 0;
   }
 
   /** Jump straight to the desired follow position on the next update. */
@@ -81,62 +83,68 @@ export class CameraRig {
     this.pitch = clamp(this.pitch + dy * sens, CAMERA.minPitch, CAMERA.maxPitch);
   }
 
-  /** Small camera dip used for landings, flips and portal events. */
-  kick(amount: number): void {
-    this.kickValue = Math.max(this.kickValue, amount);
+  /** Adds camera trauma (0..1). Shake scales with trauma squared. */
+  shake(amount: number): void {
+    this.trauma = Math.min(1, this.trauma + amount);
   }
 
   private computeTitle(time: number, out: THREE.Vector3): void {
-    const angle = this.titleAngle + time * 0.04;
-    const radius = 31;
+    const portrait = this.aspect < 0.85;
+    const angle = 0.66 + Math.sin(time * 0.065) * 0.16;
+    const radius = portrait ? 29 : 24.5;
+    const height = (portrait ? 8.6 : 7.6) + Math.sin(time * 0.11) * 1.1;
     out.set(
       TITLE_FOCUS.x + Math.sin(angle) * radius,
-      TITLE_FOCUS.y + 6.5 + Math.sin(time * 0.11) * 2.2,
+      TITLE_FOCUS.y + height - 3.4,
       TITLE_FOCUS.z + Math.cos(angle) * radius,
     );
   }
 
-  update(dt: number, time: number, player: Player, playerCollider: Parameters<Physics['raycast']>[3]): void {
-    this.kickValue = damp(this.kickValue, 0, 5.5, dt);
+  update(dt: number, time: number, player: Player, collider: Parameters<Physics['raycast']>[3], speed01 = 0): void {
+    this.trauma = Math.max(0, this.trauma - dt * 1.7);
 
     if (this.mode === 'title') {
       this.computeTitle(time, this.desired);
+      this.pos.x = damp(this.pos.x, this.desired.x, 1.6, dt);
+      this.pos.y = damp(this.pos.y, this.desired.y, 1.6, dt);
+      this.pos.z = damp(this.pos.z, this.desired.z, 1.6, dt);
+      this.camera.position.copy(this.pos);
+      this.camera.up.set(0, 1, 0);
+      this.focus.set(TITLE_FOCUS.x, TITLE_FOCUS.y + Math.sin(time * 0.09) * 0.45, TITLE_FOCUS.z);
+      this.camera.lookAt(this.focus);
+      this.applyFov(this.aspect < 0.85 ? 64 : TITLE_FOV, dt);
+      return;
+    }
+
+    if (this.mode === 'ending') {
+      this.endAngle += dt * 0.2;
+      const radius = 7.4;
+      this.desired.set(
+        this.endFocus.x + Math.sin(this.endAngle) * radius,
+        this.endFocus.y + 0.4 + Math.sin(time * 0.5) * 0.35,
+        this.endFocus.z + Math.cos(this.endAngle) * radius,
+      );
       this.pos.x = damp(this.pos.x, this.desired.x, 2.2, dt);
       this.pos.y = damp(this.pos.y, this.desired.y, 2.2, dt);
       this.pos.z = damp(this.pos.z, this.desired.z, 2.2, dt);
       this.camera.position.copy(this.pos);
       this.camera.up.set(0, 1, 0);
-      this.camera.lookAt(TITLE_FOCUS);
-      this.applyFov(TITLE_FOV, dt);
-      return;
-    }
-
-    if (this.mode === 'cinematic') {
-      this.cineAngle += dt * 0.13;
-      const radius = 8.6;
-      this.desired.set(
-        this.cineFocus.x + Math.sin(this.cineAngle) * radius,
-        this.cineFocus.y + 1.3 + Math.sin(time * 0.4) * 0.5,
-        this.cineFocus.z + Math.cos(this.cineAngle) * radius,
-      );
-      this.pos.x = damp(this.pos.x, this.desired.x, 2.6, dt);
-      this.pos.y = damp(this.pos.y, this.desired.y, 2.6, dt);
-      this.pos.z = damp(this.pos.z, this.desired.z, 2.6, dt);
-      this.camera.position.copy(this.pos);
-      this.camera.up.set(0, 1, 0);
-      this.target.copy(this.cineFocus);
-      this.target.y -= 0.5;
+      this.target.copy(this.endFocus);
+      this.target.y -= 0.35;
       this.camera.lookAt(this.target);
-      this.applyFov(CINEMATIC_FOV, dt);
+      this.applyFov(ENDING_FOV, dt);
       return;
     }
 
     // ---- Follow mode -----------------------------------------------------
-    const roll = Math.PI * player.flipT;
-    const cosRoll = Math.cos(roll);
-    const pitch = clamp(this.pitch + this.kickValue, CAMERA.minPitch - 0.1, CAMERA.maxPitch + 0.1);
+    this.rollCurrent = damp(this.rollCurrent, Math.PI * player.flipT, 12, dt);
+    const cosRoll = Math.cos(this.rollCurrent);
+    const pitch = clamp(this.pitch, CAMERA.minPitch, CAMERA.maxPitch);
 
-    this.target.set(player.pos.x, player.pos.y + CAMERA.height * cosRoll, player.pos.z);
+    // A little look-ahead along the direction of travel.
+    const leadX = clamp(player.vel.x * 0.05, -0.45, 0.45);
+    const leadZ = clamp(player.vel.z * 0.05, -0.45, 0.45);
+    this.target.set(player.pos.x + leadX, player.pos.y + CAMERA.height * cosRoll + 0.12, player.pos.z + leadZ);
 
     const horiz = Math.cos(pitch) * CAMERA.distance;
     const vert = Math.sin(pitch) * CAMERA.distance * cosRoll;
@@ -146,15 +154,16 @@ export class CameraRig {
 
     // Pull the camera in when an island blocks the view.
     let dist = fullDist;
-    const hit = this.physics.raycast(this.target, this.dir, fullDist, playerCollider);
-    if (hit) dist = Math.max(1.2, hit.toi - 0.5);
+    const hit = this.physicsRef ? this.physicsRef.raycast(this.target, this.dir, fullDist, collider) : null;
+    if (hit) dist = Math.max(1.3, hit.toi - 0.45);
 
     this.desired.copy(this.target).addScaledVector(this.dir, dist);
     if (this.snapNext) {
       this.snapNext = false;
       this.pos.copy(this.desired);
     }
-    const lambda = hit ? 22 : CAMERA.followLambda;
+    const lambda = hit ? 22 : this.enterBlend > 0 ? 3.6 : CAMERA.followLambda;
+    this.enterBlend = Math.max(0, this.enterBlend - dt);
     this.pos.x = damp(this.pos.x, this.desired.x, lambda, dt);
     this.pos.y = damp(this.pos.y, this.desired.y, lambda, dt);
     this.pos.z = damp(this.pos.z, this.desired.z, lambda, dt);
@@ -162,15 +171,28 @@ export class CameraRig {
     this.camera.position.copy(this.pos);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.target);
-    // Roll the view so inverted gravity reads as "up is down".
-    if (Math.abs(roll) > 0.0001) this.camera.rotateZ(roll);
+
+    // Trauma shake: offset follows trauma squared, with a touch of roll.
+    const sh = this.trauma * this.trauma;
+    if (sh > 0.0004) {
+      this.camera.position.x += Math.sin(time * 47.0) * 0.13 * sh;
+      this.camera.position.y += Math.sin(time * 39.0 + 1.3) * 0.13 * sh;
+      this.camera.position.z += Math.cos(time * 43.0 + 0.5) * 0.09 * sh;
+      this.camera.rotateZ(this.rollCurrent + Math.sin(time * 31.0) * 0.025 * sh);
+    } else if (Math.abs(this.rollCurrent) > 0.0001) {
+      // Roll the view so inverted gravity reads as "up is down".
+      this.camera.rotateZ(this.rollCurrent);
+    }
 
     const baseFov = this.aspect < 0.85 ? CAMERA.fovPortrait : CAMERA.fov;
-    this.applyFov(baseFov, dt);
+    this.applyFov(baseFov + CAMERA.fovSprint * speed01 + (player.inverted ? 1.5 : 0), dt);
   }
 
+  /** Physics accessor kept as an optional field to avoid a hard constructor dependency. */
+  physicsRef: Physics | null = null;
+
   private applyFov(target: number, dt: number): void {
-    const next = damp(this.currentFov, target, 4, dt);
+    const next = damp(this.currentFov, target, 4.5, dt);
     if (Math.abs(next - this.currentFov) > 0.01) {
       this.currentFov = next;
       this.camera.fov = next;

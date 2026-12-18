@@ -1,8 +1,6 @@
 import gsap from 'gsap';
-import type { EventBus } from '../game/EventBus';
-import type { Input } from '../core/Input';
+import type { EventBus, PromptInfo } from '../game/EventBus';
 import type { AudioEngine } from '../core/Audio';
-import type { Screens } from './Screens';
 
 function must<T extends HTMLElement>(selector: string): T {
   const el = document.querySelector<T>(selector);
@@ -10,204 +8,181 @@ function must<T extends HTMLElement>(selector: string): T {
   return el;
 }
 
-/** In-game heads-up display: fragments, objective compass, gravity, prompts, toasts and lore. */
+/**
+ * Quiet heads-up display: a row of mote lights, a gravity glyph, a sound
+ * toggle, key hints that retire once used, one-line whispers and contextual
+ * prompts. No objective text, no panels, no toasts.
+ */
 export class HUD {
   private root = must('#hud');
-  private fragCount = must('#frag-count');
-  private pipsEl = must('#frag-pips');
-  private gravityPill = must('#gravity-pill');
-  private gravityText = must('#gravity-text');
-  private objectiveEl = must('#objective');
-  private objectiveLabel = must('#obj-label');
-  private objectiveTarget = must('#obj-target');
-  private objectiveDist = must('#obj-dist');
-  private objectiveArrow = must('#obj-arrow');
+  private motesEl = must('#motes');
+  private gravityEl = must('#gravity');
+  private soundBtn = must<HTMLButtonElement>('#btn-sound');
+  private whisperEl = must('#whisper');
   private promptEl = must('#prompt');
   private promptKey = must('#prompt-key');
   private promptLabel = must('#prompt-label');
-  private toastsEl = must('#toasts');
-  private loreEl = must('#lore');
-  private loreTitle = must('#lore-title');
-  private loreText = must('#lore-text');
-  private lockHint = must('#lock-hint');
-  private soundBtn = must<HTMLButtonElement>('#btn-sound');
-  private helpBtn = must<HTMLButtonElement>('#btn-help');
+  private lookHint = must('#look-hint');
+  private keysEl = must('#keys');
 
   private pips: HTMLElement[] = [];
-  private loreTimer = 0;
-  private lastPromptAction: string | null = null;
+  private whisperTimer = 0;
+  private keysTimer = 0;
+  private keysShownFor = 0;
 
   constructor(
     private events: EventBus,
-    private input: Input,
     private audio: AudioEngine,
-    private screens: Screens,
-    total: number,
     private touch: boolean,
   ) {
-    must('#frag-total').textContent = String(total);
-    this.pipsEl.innerHTML = '';
-    for (let i = 0; i < total; i++) {
-      const pip = document.createElement('span');
-      pip.className = 'pip';
-      this.pipsEl.appendChild(pip);
-      this.pips.push(pip);
-    }
+    this.soundBtn.addEventListener('click', () => {
+      const muted = this.audio.toggleMute();
+      this.soundBtn.classList.toggle('muted', muted);
+      this.soundBtn.setAttribute('aria-pressed', String(muted));
+    });
 
-    this.soundBtn.addEventListener('click', () => this.toggleSound());
-    this.helpBtn.addEventListener('click', () => this.toggleHelp());
     window.addEventListener('keydown', (e) => {
-      if (this.root.classList.contains('hidden')) return;
-      if (e.key === 'Escape' && this.screens.isHelpOpen) this.toggleHelp();
-      else if (e.code === 'KeyH' && !e.repeat) this.toggleHelp();
-      else if (e.code === 'KeyM' && !e.repeat) this.toggleSound();
+      if (e.repeat || this.root.classList.contains('hidden')) return;
+      if (e.code === 'KeyM') this.toggleSound();
+      this.markKeyUsed(e.code);
     });
 
     this.wireEvents();
   }
 
   private wireEvents(): void {
-    this.events.on('game:started', () => {
-      this.root.classList.remove('hidden');
-    });
     this.events.on('hud:visible', ({ visible }) => {
       this.root.classList.toggle('hidden', !visible);
       if (!visible) {
-        this.hidePrompt();
-        this.hideLore();
-        this.lockHint.classList.add('hidden');
+        this.hideWhisper();
+        this.setPrompt(null);
+        this.setLookHint(false);
       }
     });
-    this.events.on('game:restarted', () => {
-      this.setFragments(0);
-      this.setGravity(false, false);
-      this.hideLore();
-      gsap.fromTo(this.fragCount, { scale: 1.4 }, { scale: 1, duration: 0.4, ease: 'power2.out' });
-    });
-    this.events.on('fragment:collected', ({ count }) => {
-      this.setFragments(count);
-      gsap.killTweensOf(this.fragCount);
-      gsap.fromTo(this.fragCount, { scale: 1.55, color: '#9ff8ff' }, { scale: 1, color: '#f2efff', duration: 0.55, ease: 'back.out(2.5)' });
+
+    this.events.on('mote:collected', ({ count }) => {
+      this.setMotes(count);
       const pip = this.pips[count - 1];
-      if (pip) gsap.fromTo(pip, { scale: 2.1 }, { scale: 1, duration: 0.6, ease: 'elastic.out(1, 0.45)' });
-    });
-    this.events.on('gravity:changed', ({ inverted }) => {
-      this.setGravity(inverted, true);
-    });
-    this.events.on('objective:update', (info) => {
-      this.objectiveLabel.textContent = info.label;
-      this.objectiveTarget.textContent = info.target;
-      this.objectiveDist.textContent = `${info.distance} m`;
-      this.objectiveEl.classList.toggle('portal', info.portal);
-      this.objectiveArrow.style.transform = `rotate(${info.bearing + info.roll}rad)`;
-    });
-    this.events.on('prompt:changed', (prompt) => {
-      // On touch screens the dedicated Listen button replaces the key hint.
-      if (!prompt || (this.touch && prompt.action === 'interact')) {
-        this.hidePrompt();
-        return;
-      }
-      this.lastPromptAction = prompt.action;
-      this.promptLabel.textContent = prompt.label;
-      if (prompt.key) {
-        this.promptKey.textContent = prompt.key;
-        this.promptKey.classList.remove('hidden');
-      } else {
-        this.promptKey.classList.add('hidden');
-      }
-      this.promptEl.classList.toggle('info', prompt.action !== 'interact');
-      this.promptEl.classList.toggle('portal', prompt.action === 'portal');
-      if (this.promptEl.classList.contains('hidden')) {
-        this.promptEl.classList.remove('hidden');
-        gsap.fromTo(this.promptEl, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.3, ease: 'power2.out' });
+      if (pip) {
+        pip.classList.add('lit');
+        gsap.killTweensOf(pip);
+        gsap.fromTo(pip, { scale: 2.4, rotate: 45 }, { scale: 1, rotate: 45, duration: 0.65, ease: 'elastic.out(1, 0.45)' });
       }
     });
-    this.events.on('toast', ({ text, tone }) => this.addToast(text, tone ?? 'info'));
-    this.events.on('lore:show', ({ title, text }) => this.showLore(title, text));
+
+    this.events.on('gravity:changed', ({ inverted }) => this.setGravity(inverted, true));
+
+    this.events.on('prompt:changed', (prompt) => this.setPrompt(prompt));
+
+    this.events.on('echo:show', ({ text }) => this.showWhisper(text));
   }
 
-  /** Syncs the fragment tracker (used when a saved run is restored). */
-  setFragments(count: number): void {
-    this.fragCount.textContent = String(count);
+  setMotes(count: number, total?: number): void {
+    if (total !== undefined && this.pips.length !== total) {
+      this.motesEl.innerHTML = '';
+      this.pips = [];
+      for (let i = 0; i < total; i++) {
+        const pip = document.createElement('span');
+        pip.className = 'mote';
+        this.motesEl.appendChild(pip);
+        this.pips.push(pip);
+      }
+    }
     this.pips.forEach((pip, i) => pip.classList.toggle('lit', i < count));
   }
 
-  private setGravity(inverted: boolean, animate: boolean): void {
-    this.gravityPill.dataset.state = inverted ? 'inverted' : 'normal';
-    this.gravityText.textContent = inverted ? 'Up' : 'Down';
+  setGravity(inverted: boolean, animate = false): void {
+    this.gravityEl.dataset.up = String(inverted);
     if (animate) {
-      gsap.killTweensOf(this.gravityPill);
-      gsap.fromTo(this.gravityPill, { scale: 1.12 }, { scale: 1, duration: 0.5, ease: 'back.out(2)' });
+      gsap.killTweensOf(this.gravityEl);
+      gsap.fromTo(this.gravityEl, { scale: 1.16 }, { scale: 1, duration: 0.45, ease: 'back.out(2)' });
     }
   }
 
-  private hidePrompt(): void {
-    this.promptEl.classList.add('hidden');
-    this.lastPromptAction = null;
+  setPrompt(prompt: PromptInfo | null): void {
+    if (!prompt) {
+      this.promptEl.classList.add('hidden');
+      return;
+    }
+    // On touch screens the dedicated Interact button replaces the key hint.
+    if (this.touch && prompt.action === 'interact') {
+      this.promptEl.classList.add('hidden');
+      return;
+    }
+    this.promptLabel.textContent = prompt.label;
+    if (prompt.key) {
+      this.promptKey.textContent = prompt.key;
+      this.promptKey.classList.remove('hidden');
+    } else {
+      this.promptKey.classList.add('hidden');
+    }
+    this.promptEl.classList.toggle('info', prompt.action !== 'interact');
+    this.promptEl.classList.toggle('interact', prompt.action === 'interact');
+    this.promptEl.classList.remove('hidden');
   }
 
-  private addToast(text: string, tone: 'info' | 'good' | 'warn'): void {
-    while (this.toastsEl.children.length >= 3) this.toastsEl.firstElementChild?.remove();
-    const el = document.createElement('div');
-    el.className = `toast ${tone}`;
-    el.textContent = text;
-    this.toastsEl.appendChild(el);
-    gsap.fromTo(el, { opacity: 0, y: 12, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.4, ease: 'power2.out' });
-    gsap.to(el, {
+  showWhisper(text: string): void {
+    window.clearTimeout(this.whisperTimer);
+    this.whisperEl.textContent = text;
+    this.whisperEl.classList.remove('hidden', 'fading');
+    this.whisperEl.style.opacity = '';
+    gsap.killTweensOf(this.whisperEl);
+    gsap.fromTo(this.whisperEl, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.7, ease: 'power2.out' });
+    this.whisperTimer = window.setTimeout(() => this.fadeWhisper(), 4800);
+  }
+
+  hideWhisper(): void {
+    window.clearTimeout(this.whisperTimer);
+    gsap.killTweensOf(this.whisperEl);
+    this.whisperEl.classList.add('hidden');
+  }
+
+  private fadeWhisper(): void {
+    gsap.killTweensOf(this.whisperEl);
+    gsap.to(this.whisperEl, {
       opacity: 0,
-      y: -8,
-      duration: 0.45,
-      delay: 4.6,
+      duration: 1.1,
       ease: 'power2.in',
-      onComplete: () => el.remove(),
+      onComplete: () => this.whisperEl.classList.add('hidden'),
     });
   }
 
-  private showLore(title: string, text: string): void {
-    window.clearTimeout(this.loreTimer);
-    this.loreTitle.textContent = title;
-    this.loreText.textContent = text;
-    this.loreEl.classList.remove('hidden');
-    gsap.killTweensOf(this.loreEl);
-    gsap.fromTo(this.loreEl, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' });
-    this.loreTimer = window.setTimeout(() => this.hideLore(), 8000);
+  setLookHint(visible: boolean): void {
+    this.lookHint.classList.toggle('hidden', !visible);
   }
 
-  private hideLore(): void {
-    if (this.loreEl.classList.contains('hidden')) return;
-    gsap.killTweensOf(this.loreEl);
-    gsap.to(this.loreEl, {
-      opacity: 0,
-      y: 8,
-      duration: 0.4,
-      ease: 'power2.in',
-      onComplete: () => this.loreEl.classList.add('hidden'),
-    });
+  /** Desktop only: show tiny key hints that retire as each key is first used. */
+  showKeysOnce(): void {
+    if (this.touch) return;
+    window.clearTimeout(this.keysTimer);
+    this.keysEl.classList.remove('hidden', 'fade-all');
+    this.keysEl.querySelectorAll('.key-hint').forEach((el) => el.classList.remove('used'));
+    const stamp = ++this.keysShownFor;
+    this.keysTimer = window.setTimeout(() => {
+      if (stamp === this.keysShownFor) this.keysEl.classList.add('fade-all');
+    }, 15000);
   }
 
-  /** Shows the "click to capture the mouse" hint when pointer lock is not active. */
-  setLockHintVisible(visible: boolean): void {
-    this.lockHint.classList.toggle('hidden', !visible);
+  private markKeyUsed(code: string): void {
+    let hint = '';
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) hint = 'move';
+    else if (code === 'Space') hint = 'jump';
+    else if (code === 'KeyQ' || code === 'KeyF') hint = 'flip';
+    else if (code === 'ShiftLeft' || code === 'ShiftRight') hint = 'sprint';
+    if (!hint) return;
+    const el = this.keysEl.querySelector(`.key-hint[data-hint="${hint}"]`);
+    el?.classList.add('used');
+  }
+
+  resetForNewRun(): void {
+    this.setGravity(false);
+    this.hideWhisper();
+    this.setPrompt(null);
   }
 
   private toggleSound(): void {
     const muted = this.audio.toggleMute();
     this.soundBtn.classList.toggle('muted', muted);
     this.soundBtn.setAttribute('aria-pressed', String(muted));
-  }
-
-  private toggleHelp(): void {
-    const open = this.screens.toggleHelp();
-    if (open) {
-      this.input.exitPointerLock();
-    } else if (!document.body.classList.contains('is-touch')) {
-      this.input.requestPointerLock();
-    }
-    this.audio.uiClick();
-  }
-
-  /** Exposed for the game loop. */
-  get promptAction(): string | null {
-    return this.lastPromptAction;
   }
 }
