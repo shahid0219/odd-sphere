@@ -75,6 +75,11 @@ const PLANET_FRAG = /* glsl */ `
  */
 export class Sky {
   readonly group = new THREE.Group();
+  /** Sun light that drives the world's day/night cycle. */
+  readonly sunLight: THREE.DirectionalLight;
+  readonly hemiLight: THREE.HemisphereLight;
+  private dayTime = 0.12;
+  private readonly dayLength = 360;
   private skyMat: THREE.ShaderMaterial;
   private planetMat: THREE.ShaderMaterial;
   private starsMat: THREE.PointsMaterial;
@@ -86,8 +91,17 @@ export class Sky {
   private progress = 0;
   private pulseAmount = 0;
 
-  constructor() {
+  constructor(scene?: THREE.Scene) {
     this.group.name = 'sky';
+
+    this.hemiLight = new THREE.HemisphereLight(0x9aa8ff, 0x2c2056, 1.75);
+    this.sunLight = new THREE.DirectionalLight(0xffd7b0, 2.0);
+    this.sunLight.position.set(-22, 34, 18);
+    this.sunLight.target.position.set(0, 4, -8);
+    if (scene) {
+      scene.add(this.hemiLight);
+      scene.add(this.sunLight, this.sunLight.target);
+    }
 
     // --- Dome -------------------------------------------------------------
     this.skyMat = new THREE.ShaderMaterial({
@@ -240,6 +254,7 @@ export class Sky {
 
   update(dt: number, time: number, cameraPos: THREE.Vector3): void {
     this.group.position.copy(cameraPos);
+    this.dayTime = (this.dayTime + dt / this.dayLength) % 1;
     this.pulseAmount = Math.max(0, this.pulseAmount - dt * 0.55);
     const p = this.progress / 8;
     this.skyMat.uniforms.uTime.value = time;
@@ -261,5 +276,40 @@ export class Sky {
     for (const rock of this.farRocks) {
       rock.group.position.y = rock.baseY + Math.sin(time * 0.12 + rock.phase) * 1.6;
     }
+
+    // Day / night cycle.
+    const elev = Math.sin(this.dayTime * Math.PI * 2); // -1..1, 1 = noon
+    const dayAmt = (elev + 1) * 0.5; // 0 night .. 1 noon
+    const dawnAmt = Math.max(0, 1 - Math.abs(this.dayTime - 0.0) * 6) + Math.max(0, 1 - Math.abs(this.dayTime - 1.0) * 6);
+
+    const nightTop = new THREE.Color('#070518');
+    const dayTop = new THREE.Color('#1a3a7a');
+    const dawnTop = new THREE.Color('#3a1f5c');
+    const top = nightTop.clone().lerp(dayTop, dayAmt).lerp(dawnTop, dawnAmt * 0.5);
+    const nightHor = new THREE.Color('#2b1b5c');
+    const dayHor = new THREE.Color('#ffb07a');
+    const dawnHor = new THREE.Color('#ff7a5c');
+    const hor = nightHor.clone().lerp(dayHor, dayAmt).lerp(dawnHor, dawnAmt);
+    const nightBot = new THREE.Color('#0a0820');
+    const dayBot = new THREE.Color('#1a2a4a');
+    const bot = nightBot.clone().lerp(dayBot, dayAmt);
+    (this.skyMat.uniforms.uTop.value as THREE.Color).copy(top);
+    (this.skyMat.uniforms.uHorizon.value as THREE.Color).copy(hor);
+    (this.skyMat.uniforms.uBottom.value as THREE.Color).copy(bot);
+
+    // Sun light follows the cycle.
+    const az = this.dayTime * Math.PI * 2;
+    const sunDist = 120;
+    this.sunLight.position.set(Math.cos(az) * sunDist, elev * sunDist, Math.sin(az) * sunDist);
+    this.sunLight.target.position.set(0, 0, 0);
+    const sunColor = elev > 0 ? new THREE.Color('#ffd7b0') : new THREE.Color('#4a6aff');
+    this.sunLight.color.copy(sunColor);
+    this.sunLight.intensity = Math.max(0.05, elev * 1.6 + 0.3);
+    this.hemiLight.intensity = 0.9 + dayAmt * 0.85;
+    this.hemiLight.color.setRGB(0.6 + dayAmt * 0.3, 0.65 + dayAmt * 0.2, 0.95);
+    this.hemiLight.groundColor.setRGB(0.15 + dayAmt * 0.1, 0.12 + dayAmt * 0.08, 0.3);
+
+    // Stars brighter at night.
+    this.starsMat.opacity = 0.3 + (1 - dayAmt) * 0.6;
   }
 }

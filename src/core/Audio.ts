@@ -245,6 +245,24 @@ export class AudioEngine {
     this.noiseBurst({ dur: 0.14, gain: 0.035, freq: 1600 });
   }
 
+  footstep(speed: number, inverted: boolean): void {
+    if (!this.ctx || !this.started || this._muted) return;
+    const ctx = this.ctx;
+    const when = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(inverted ? 150 : 110, when);
+    osc.frequency.exponentialRampToValueAtTime(inverted ? 90 : 60, when + 0.09);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.exponentialRampToValueAtTime(0.05 + speed * 0.012, when + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.12);
+    osc.connect(gain).connect(this.master!);
+    osc.start(when);
+    osc.stop(when + 0.14);
+    this.noiseBurst({ dur: 0.08, gain: 0.025, freq: inverted ? 900 : 600, q: 0.6 });
+  }
+
   land(impact: number): void {
     const strength = Math.min(1, Math.max(0.15, impact / 18));
     this.tone({ freq: 110, to: 58, dur: 0.16, gain: 0.16 * strength, type: 'sine' });

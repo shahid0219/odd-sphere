@@ -47,6 +47,8 @@ export class Player {
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
   private jumpAge = 0;
+  private jumpsUsed = 0;
+  glideActive = false;
   private respawnPoint = new THREE.Vector3(START.x, START.y, START.z);
   private respawnLabel = 'Threshold';
   private prevGrounded = false;
@@ -102,19 +104,27 @@ export class Player {
     this.vel.z = moveToward(this.vel.z, cmd.moveZ * speed, accel);
 
     // Coyote time + jump buffering.
-    if (this.grounded) this.coyoteTimer = PLAYER.coyoteTime;
-    else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    if (this.grounded) {
+      this.coyoteTimer = PLAYER.coyoteTime;
+      this.jumpsUsed = 0;
+    } else {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    }
     if (cmd.jump) this.jumpBufferTimer = PLAYER.jumpBuffer;
     else this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
 
     let jumped = false;
-    if (this.jumpBufferTimer > 0 && (this.grounded || this.coyoteTimer > 0)) {
-      this.vel.y = PLAYER.jumpSpeed * upSign;
+    // First jump (grounded / coyote) or a single double jump in the air.
+    const canDouble = !this.grounded && this.jumpsUsed === 1 && !this.inverted;
+    if (this.jumpBufferTimer > 0 && (this.grounded || this.coyoteTimer > 0 || canDouble)) {
+      const boost = canDouble ? PLAYER.jumpSpeed * 0.82 : PLAYER.jumpSpeed;
+      this.vel.y = boost * upSign;
       this.grounded = false;
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
       this.ungroundTimer = 0.12;
       this.jumpAge = 0;
+      this.jumpsUsed++;
       jumped = true;
       this.events.emit('player:jumped', {});
       this.audio.jump();
@@ -124,6 +134,7 @@ export class Player {
     const falling = this.vel.y * upSign < 0;
     let gravity: number;
     if (this.inverted) gravity = PLAYER.invertedGravity;
+    else if (falling && cmd.jumpHeld) gravity = PLAYER.gravity * 0.22;
     else if (falling) gravity = PLAYER.fallGravity;
     else if (!cmd.jumpHeld && this.jumpAge > PLAYER.jumpCutMinTime) gravity = PLAYER.jumpCutGravity;
     else gravity = PLAYER.gravity;
@@ -131,6 +142,13 @@ export class Player {
 
     if (this.inverted) this.vel.y = Math.min(this.vel.y, PLAYER.maxRise);
     else this.vel.y = Math.max(this.vel.y, -PLAYER.maxFall);
+
+    // Glide: holding jump while falling softens gravity and caps descent.
+    this.glideActive = false;
+    if (!this.grounded && !this.inverted && cmd.jumpHeld && this.vel.y < 0) {
+      this.glideActive = true;
+      this.vel.y = Math.max(this.vel.y, -4.2);
+    }
 
     // Updraft (the Skywell): holds the wanderer inside the column and carries them up.
     if (cmd.updraft > 0 && !this.inverted) {
@@ -234,6 +252,7 @@ export class Player {
     this.prevGrounded = false;
     this.ungroundTimer = 0.1;
     this.flipCooldown = 0.3;
+    this.jumpsUsed = 0;
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
     this.jumpAge = 0;
@@ -253,6 +272,7 @@ export class Player {
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
     this.jumpAge = 0;
+    this.jumpsUsed = 0;
   }
 
   reset(): void {
@@ -260,6 +280,7 @@ export class Player {
     this.flipT = 0;
     this.flipCount = 0;
     this.flipCooldown = 0.3;
+    this.jumpsUsed = 0;
     this.respawnPoint.set(START.x, START.y, START.z);
     this.respawnLabel = 'Threshold';
     this.teleport(START.x, START.y, START.z);

@@ -451,6 +451,35 @@ kbd {
   content: 'sprint';
 }
 
+/* Quest line: current objective, top center */
+.quest {
+  position: absolute;
+  top: calc(18px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 11;
+  pointer-events: none;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(10, 9, 28, 0.55);
+  border: 1px solid rgba(110, 243, 255, 0.28);
+  color: #d8f6ff;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  text-shadow: 0 1px 8px rgba(4, 3, 14, 0.9);
+  animation: quest-in 0.4s ease both;
+}
+
+@keyframes quest-in {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.quest.hidden { display: none !important; }
+
 .look-hint {
   position: absolute;
   left: 50%;
@@ -665,6 +694,68 @@ body.is-touch .whisper {
   font-style: italic;
   font-size: clamp(0.95rem, 2vw, 1.1rem);
   color: #cfc8f2;
+}
+
+.journal-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 520px;
+  width: min(92vw, 520px);
+  max-height: 78vh;
+  overflow: auto;
+  padding: 28px 22px;
+  border-radius: 18px;
+  background: rgba(8, 7, 24, 0.86);
+  border: 1px solid rgba(170, 160, 255, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.journal-inner h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: 1.6rem;
+  color: #f2efff;
+}
+
+.journal-quest {
+  margin: 0;
+  font-size: 0.85rem;
+  letter-spacing: 0.06em;
+  color: #9fe8ff;
+  text-align: center;
+}
+
+.journal-motes {
+  font-size: 0.78rem;
+  color: #c9c3ee;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.journal-echoes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.journal-echoes li {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(170, 160, 255, 0.16);
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.9rem;
+  color: #e6e1ff;
+  line-height: 1.4;
 }
 
 .complete-actions {

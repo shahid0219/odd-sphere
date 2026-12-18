@@ -55,6 +55,10 @@
 
         <div id="whisper" class="whisper hidden" aria-live="polite"></div>
 
+        <div id="quest" class="quest hidden" aria-live="polite">
+          <span class="quest-label"></span>
+        </div>
+
         <div id="prompt" class="prompt hidden" aria-live="polite">
           <kbd id="prompt-key">E</kbd>
           <span id="prompt-label"></span>
@@ -88,6 +92,18 @@
           </button>
         </div>
       </div>
+
+      <!-- Journal: collected memories and current objective -->
+      <section id="journal" class="overlay hidden" aria-label="Journal">
+        <div class="journal-inner">
+          <span class="mark">ODDSPHERE</span>
+          <h2>Memory</h2>
+          <p id="journal-quest" class="journal-quest"></p>
+          <div id="journal-motes" class="journal-motes"></div>
+          <ul id="journal-echoes" class="journal-echoes"></ul>
+          <button id="btn-journal-close" class="btn ghost" type="button">Close</button>
+        </div>
+      </section>
 
       <!-- Completion -->
       <section id="complete" class="overlay hidden" aria-labelledby="complete-title">

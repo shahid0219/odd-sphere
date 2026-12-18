@@ -117,6 +117,15 @@ export class Game {
   private touch!: TouchControls;
   private blob!: THREE.Mesh;
   private blobMat!: THREE.MeshBasicMaterial;
+  private guideGroup!: THREE.Group;
+  private guideBeam!: THREE.Mesh;
+  private guideArrow!: THREE.Mesh;
+  private guideMat!: THREE.MeshBasicMaterial;
+  private guideTarget = new THREE.Vector3();
+  private guideVisible = false;
+  private journalOpen = false;
+  private currentQuest = '';
+
 
   private isTouch = false;
   private clock = new THREE.Clock(false);
@@ -127,6 +136,7 @@ export class Game {
   private raf = 0;
   private prompt: PromptInfo | null = null;
   private lastMoveDir = new THREE.Vector3();
+  private footstepTimer = 0;
   private lookHintShown = false;
   private fps = 60;
   private queueJump = false;
@@ -155,7 +165,7 @@ export class Game {
       onContextRestored: () => this.handleContextRestored(),
     });
     this.scene.fog = new THREE.FogExp2(0x151033, 0.0105);
-    this.sky = new Sky();
+    this.sky = new Sky(this.scene);
     this.scene.add(this.sky.group);
 
     onProgress(0.2, 'Waking the islands');
@@ -196,6 +206,24 @@ export class Game {
     this.blob.renderOrder = 1;
     this.scene.add(this.blob);
 
+    // Guide marker: a vertical beam + floating arrow pointing at the next objective.
+    this.guideMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.6, 1.6, 2.2),
+      transparent: true,
+      opacity: 0.75,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    this.guideBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 18, 12, 1, true), this.guideMat);
+    this.guideBeam.renderOrder = 2;
+    this.guideArrow = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.85, 16), this.guideMat);
+    this.guideArrow.renderOrder = 2;
+    this.guideGroup = new THREE.Group();
+    this.guideGroup.add(this.guideBeam, this.guideArrow);
+    this.guideGroup.visible = false;
+    this.scene.add(this.guideGroup);
+
     onProgress(0.84, 'Tuning the resonance');
     this.input = new Input(this.canvas);
     this.input.enabled = false;
@@ -214,6 +242,7 @@ export class Game {
       if (this.state === 'title' && (kind === 'pointer' || code !== 'Tab')) this.enter();
     };
     this.app.addEventListener('pointerdown', this.onAppPointerDown);
+    document.getElementById('btn-journal-close')?.addEventListener('click', () => this.toggleJournal());
 
     this.resize();
     window.addEventListener('resize', this.resize);
@@ -455,6 +484,137 @@ export class Game {
     this.events.emit('prompt:changed', next);
   }
 
+  private updateQuest(): void {
+    if (this.state !== 'playing') {
+      this.guideGroup.visible = false;
+      this.currentQuest = '';
+      return;
+    }
+    const count = this.motes.collectedCount;
+    const total = this.motes.total;
+    // Determine the next recommended objective.
+    let label = '';
+    let target: { x: number; y: number; z: number } | null = null;
+
+    if (count === 0) {
+      const m = MOTES[0];
+      label = 'Collect the first light on Threshold';
+      target = { x: m.x, y: m.y, z: m.z };
+    } else if (count < 2) {
+      const m = MOTES[1];
+      label = 'Reach the Shard of the Deep';
+      target = { x: m.x, y: m.y, z: m.z };
+    } else if (count < 3) {
+      const m = MOTES[2];
+      label = 'Look beneath the Watcher';
+      target = { x: m.x, y: m.y, z: m.z };
+    } else if (count < 4) {
+      const m = MOTES[3];
+      label = 'Cross to Ember Shelf';
+      target = { x: m.x, y: m.y, z: m.z };
+    } else if (!this.risingWay.bellRung) {
+      label = 'Ring the resonance bell';
+      target = { x: BELL.x, y: BELL.y + 1.2, z: BELL.z };
+    } else if (!this.risingWay.open) {
+      label = 'Raise the Rising Way';
+      target = { x: BELL.x, y: BELL.y + 1.2, z: BELL.z };
+    } else if (count < 5) {
+      const m = MOTES[4];
+      label = 'Walk the stones to the Garden';
+      target = { x: m.x, y: m.y, z: m.z };
+    } else if (count < 6) {
+      const m = MOTES[5];
+      label = 'Find the far lobe of the Garden';
+      target = { x: m.x, y: m.y, z: m.z };
+    } else if (this.player.pos.y < 11 && this.player.pos.z > -26) {
+      label = 'Ride the Skywell upward';
+      target = { x: SKYWELL.x, y: SKYWELL.y + 1, z: SKYWELL.z };
+    } else if (count < 7) {
+      const m = MOTES[6];
+      label = 'Collect the underside light of the Veil';
+      target = { x: m.x, y: m.y, z: m.z };
+    } else if (count < total) {
+      const m = MOTES[7];
+      label = 'Wake the ancient door';
+      target = { x: m.x, y: m.y, z: m.z };
+    } else {
+      label = 'Enter the awakened door';
+      target = { x: PORTAL.x, y: PORTAL.y + 1, z: PORTAL.z };
+    }
+
+    this.currentQuest = label;
+    const questEl = document.getElementById('quest');
+    const questLabelEl = questEl?.querySelector('.quest-label');
+    if (questLabelEl) questLabelEl.textContent = label;
+    if (questEl) questEl.classList.toggle('hidden', !label);
+
+    if (target) {
+      this.guideTarget.set(target.x, target.y, target.z);
+      this.guideGroup.visible = true;
+      this.guideVisible = true;
+    } else {
+      this.guideGroup.visible = false;
+      this.guideVisible = false;
+    }
+  }
+
+  private updateGuideMarker(time: number): void {
+    if (!this.guideVisible) {
+      this.guideGroup.visible = false;
+      return;
+    }
+    const t = time;
+    const bob = Math.sin(t * 2.4) * 0.35;
+    // Beam from ground up to sky.
+    this.guideBeam.position.set(this.guideTarget.x, this.guideTarget.y + 9, this.guideTarget.z);
+    this.guideBeam.scale.set(1, 1, 1);
+    this.guideArrow.position.set(this.guideTarget.x, this.guideTarget.y + 18 + bob, this.guideTarget.z);
+    this.guideArrow.rotation.y = t * 1.6;
+    this.guideMat.opacity = 0.55 + 0.25 * Math.sin(t * 3.1);
+    this.guideGroup.visible = true;
+  }
+
+  private toggleJournal(): void {
+    this.journalOpen = !this.journalOpen;
+    const el = document.getElementById('journal');
+    if (!el) return;
+    if (this.journalOpen) {
+      this.renderJournal();
+      el.classList.remove('hidden');
+      this.input.exitPointerLock();
+    } else {
+      el.classList.add('hidden');
+      if (this.state === 'playing' && !this.isTouch) this.input.requestPointerLock();
+    }
+  }
+
+  private renderJournal(): void {
+    const questEl = document.getElementById('journal-quest');
+    if (questEl) questEl.textContent = this.currentQuest || '—';
+    const motesEl = document.getElementById('journal-motes');
+    if (motesEl) {
+      motesEl.textContent = `Lights recovered: ${this.motes.collectedCount} / ${this.motes.total}`;
+    }
+    const echoesEl = document.getElementById('journal-echoes');
+    if (echoesEl) {
+      echoesEl.innerHTML = '';
+      const ids = this.echoes.readIds;
+      if (ids.length === 0) {
+        const li = document.createElement('li');
+        li.textContent = 'No memories yet. Touch the whisper motes scattered across the isles.';
+        echoesEl.appendChild(li);
+      } else {
+        for (const id of ids) {
+          const def = ECHOES.find((e) => e.id === id);
+          if (!def) continue;
+          const li = document.createElement('li');
+          li.textContent = def.text;
+          echoesEl.appendChild(li);
+        }
+      }
+    }
+  }
+
   private updatePrompts(portalStatus: PortalStatus): void {
     if (this.state !== 'playing') {
       this.setPrompt(null);
@@ -505,6 +665,7 @@ export class Game {
   private frame = (): void => {
     this.raf = requestAnimationFrame(this.frame);
     const dt = Math.min(0.05, this.clock.getDelta());
+    if (this.input.wasPressed('KeyJ')) this.toggleJournal();
     if (dt > 0) this.fps = this.fps * 0.94 + (1 / dt) * 0.06;
     this.elapsed += dt;
     const time = this.elapsed;
@@ -564,6 +725,17 @@ export class Game {
       if (steps === 4) this.accumulator = 0;
 
       this.player.updateVisual(dt);
+      // Footsteps: play a soft thud while walking on the ground.
+      if (this.player.grounded && Math.hypot(this.player.vel.x, this.player.vel.z) > 1.6) {
+        this.footstepTimer -= dt;
+        if (this.footstepTimer <= 0) {
+          this.footstepTimer = this.player.inverted ? 0.42 : 0.34;
+          const speed = Math.hypot(this.player.vel.x, this.player.vel.z);
+          this.audio.footstep(speed, this.player.inverted);
+        }
+      } else {
+        this.footstepTimer = 0.12;
+      }
       this.motes.update(dt, time, this.player.pos);
       portalStatus = this.portal.update(dt, time, this.player.pos);
       this.lanterns.update(dt, time, this.player.pos, this.player.grounded, this.player.inverted);
@@ -572,6 +744,7 @@ export class Game {
       this.props.update(dt, time, this.player.pos);
       this.audio.update(dt, this.player.inverted, portalStatus === 'near' ? 1 : 0, this.player.lifting ? 1 : 0);
       this.updateBlob(dt);
+      this.updateQuest();
       void updraft;
     } else {
       this.player.updateVisual(dt);
@@ -582,6 +755,9 @@ export class Game {
       this.props.update(dt, time, this.player.pos);
       this.updatePrompts(portalStatus);
       this.blob.visible = false;
+      this.guideGroup.visible = false;
+      const qe = document.getElementById('quest');
+      if (qe) qe.classList.add('hidden');
       if (this.state === 'ending') {
         this.endingTimer -= dt;
         if (this.endingTimer <= 0) {
@@ -608,6 +784,7 @@ export class Game {
     const speed01 = clamp((Math.hypot(this.player.vel.x, this.player.vel.z) - 7.8) / 2.0, 0, 1);
     this.cameraRig.update(dt, time, this.player, this.player.collider, speed01);
     this.sky.update(dt, time, this.camera.position);
+    this.updateGuideMarker(time);
 
     const showLookHint =
       this.state === 'playing' && !this.isTouch && this.input.canLockPointer && !this.input.isPointerLocked;
