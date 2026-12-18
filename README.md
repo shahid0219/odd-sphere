@@ -374,7 +374,7 @@ valid spawn.
 | --- | --- | --- | --- | --- |
 | Vite dev server | 95/95 | 29/29 | 27/27 | 8/8 |
 | Production build served from `/odd-sphere/` (same sub-path as GitHub Pages) | 95/95 | 29/29 | 27/27 | 8/8 |
-| Live GitHub Pages site | LIVE_PENDING | LIVE_PENDING | — | — |
+| Live GitHub Pages site (`a35d913`, same bundle as the local build) | 95/95 | 29/29 | — | — |
 
 ## Known limitations
 
