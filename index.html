@@ -25,11 +25,74 @@
         </div>
       </section>
 
-      <!-- Title: the world stays visible; only a small mark and one line -->
+      <!-- Title: cinematic main menu over the live world -->
       <section id="title" class="hidden" aria-label="ODDSPHERE">
         <div class="title-block">
           <span class="mark title-mark">ODDSPHERE</span>
           <span id="title-hint" class="title-hint">Click to wake</span>
+          <div class="menu-actions" aria-label="Main menu">
+            <button id="btn-new-game" class="btn primary" type="button">New Game</button>
+            <button id="btn-continue-game" class="btn ghost" type="button">Continue</button>
+            <button id="btn-menu-settings" class="btn ghost" type="button">Settings</button>
+            <button id="btn-menu-controls" class="btn ghost" type="button">Controls</button>
+            <button id="btn-menu-credits" class="btn ghost" type="button">Credits</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause -->
+      <section id="pause" class="overlay hidden" aria-label="Paused">
+        <div class="panel">
+          <h2>Paused</h2>
+          <div class="panel-actions">
+            <button id="btn-resume" class="btn primary" type="button">Resume</button>
+            <button id="btn-restart-checkpoint" class="btn ghost" type="button">Restart checkpoint</button>
+            <button id="btn-pause-settings" class="btn ghost" type="button">Settings</button>
+            <button id="btn-pause-controls" class="btn ghost" type="button">Controls</button>
+            <button id="btn-main-menu" class="btn ghost" type="button">Main menu</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section id="settings" class="overlay hidden" aria-label="Settings">
+        <div class="panel">
+          <h2>Settings</h2>
+          <label class="setting-row">Volume
+            <input id="volume-slider" type="range" min="0" max="100" value="85" />
+          </label>
+          <label class="setting-row">Mute
+            <button id="btn-mute-toggle" class="btn ghost" type="button">Sound on</button>
+          </label>
+          <p class="setting-note">Quality: <span id="quality-label"></span></p>
+          <button id="btn-close-settings" class="btn primary" type="button">Close</button>
+        </div>
+      </section>
+
+      <!-- Controls -->
+      <section id="controls" class="overlay hidden" aria-label="Controls">
+        <div class="panel">
+          <h2>Controls</h2>
+          <ul class="control-list">
+            <li><kbd>W A S D</kbd> Move</li>
+            <li><kbd>Space</kbd> Jump</li>
+            <li><kbd>Shift</kbd> Sprint</li>
+            <li><kbd>Q</kbd> / <kbd>F</kbd> Flip gravity</li>
+            <li><kbd>E</kbd> Interact</li>
+            <li><kbd>M</kbd> Mute</li>
+            <li><kbd>Esc</kbd> Pause</li>
+          </ul>
+          <button id="btn-close-controls" class="btn primary" type="button">Close</button>
+        </div>
+      </section>
+
+      <!-- Credits -->
+      <section id="credits" class="overlay hidden" aria-label="Credits">
+        <div class="panel">
+          <h2>Credits</h2>
+          <p class="credit-line">ODDSPHERE is an original browser game built with Three.js, Rapier, GSAP and Vite.</p>
+          <p class="credit-line">Design, world, character, interface, music and sound are created in code for this project.</p>
+          <button id="btn-close-credits" class="btn primary" type="button">Close</button>
         </div>
       </section>
 
@@ -95,6 +158,7 @@
           <span class="mark">ODDSPHERE</span>
           <h1 id="complete-title">The sphere awakens</h1>
           <p class="complete-line">You carried every scattered light home.</p>
+          <p id="complete-stats" class="complete-stats"></p>
           <div class="complete-actions">
             <button id="btn-continue" class="btn primary" type="button">Keep wandering</button>
             <button id="btn-restart" class="btn ghost" type="button" title="Clears saved progress">Begin again</button>

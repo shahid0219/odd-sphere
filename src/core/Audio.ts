@@ -11,6 +11,7 @@ export class AudioEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private started = false;
   private _muted = false;
+  private _volume = 0.85;
   /** 0..1, how close the player is to the awakened portal. */
   private portalProximity = 0;
   /** 0..1, how strongly an updraft is carrying the player. */
@@ -37,7 +38,7 @@ export class AudioEngine {
       const ctx = new Ctor();
       this.ctx = ctx;
       this.master = ctx.createGain();
-      this.master.gain.value = this._muted ? 0 : 0.85;
+      this.master.gain.value = this._muted ? 0 : this._volume;
       this.master.connect(ctx.destination);
       this.ambientGain = ctx.createGain();
       this.ambientGain.gain.value = 0.0001;
@@ -56,7 +57,14 @@ export class AudioEngine {
   setMuted(muted: boolean): void {
     this._muted = muted;
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(muted ? 0 : 0.85, this.ctx.currentTime, 0.08);
+      this.master.gain.setTargetAtTime(muted ? 0 : this._volume, this.ctx.currentTime, 0.08);
+    }
+  }
+
+  setVolume(value: number): void {
+    this._volume = Math.max(0, Math.min(1, value));
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(this._muted ? 0 : this._volume, this.ctx.currentTime, 0.08);
     }
   }
 

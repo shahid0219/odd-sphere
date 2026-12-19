@@ -35,7 +35,7 @@ import { TouchControls } from '../ui/TouchControls';
 import { getShadowTexture } from '../utils/textures';
 import { clamp, damp } from '../utils/math';
 
-export type GameState = 'loading' | 'title' | 'playing' | 'ending' | 'complete';
+export type GameState = 'loading' | 'title' | 'playing' | 'paused' | 'ending' | 'complete';
 
 export interface GameSnapshot {
   state: GameState;
@@ -209,9 +209,19 @@ export class Game {
     this.isTouch = detectTouch();
     document.body.classList.toggle('is-touch', this.isTouch);
     this.screens = new Screens({
-      onContinue: () => this.continueWandering(),
+      onContinue: () => this.enter(),
       onRestart: () => this.restart(),
+      onNewGame: () => this.beginNewGame(),
+      onRestartCheckpoint: () => this.restartCheckpoint(),
+      onMainMenu: () => this.returnToTitle(),
+      onSettings: () => this.openSettings(),
+      onControls: () => this.openControls(),
+      onCredits: () => this.openCredits(),
+      onCloseOverlay: () => this.closeOverlays(),
+      onVolume: (value: number) => this.setVolume(value),
+      onMuteToggle: () => this.toggleMuteUI(),
     });
+    this.screens.setQualityLabel(this.quality);
     this.hud = new HUD(this.events, this.audio, this.isTouch);
     this.touch = new TouchControls(this.input, this.events);
     this.wireEvents();
@@ -221,6 +231,7 @@ export class Game {
       if (this.state === 'title' && (kind === 'pointer' || code !== 'Tab')) this.enter();
     };
     this.app.addEventListener('pointerdown', this.onAppPointerDown);
+    window.addEventListener('keydown', this.onGlobalKeyDown);
     this.resize();
     window.addEventListener('resize', this.resize);
     window.addEventListener('orientationchange', this.resize);
@@ -328,6 +339,8 @@ export class Game {
 
   private onAppPointerDown = (e: PointerEvent): void => {
     if (this.state === 'title') {
+      const target = e.target;
+      if (target instanceof HTMLElement && target.closest('button')) return;
       this.enter();
       return;
     }
@@ -338,6 +351,13 @@ export class Game {
 
   private onVisibility = (): void => {
     if (!document.hidden) this.clock.getDelta();
+  };
+
+  private onGlobalKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'Escape') {
+      if (this.state === 'playing') this.pause();
+      else if (this.state === 'paused') this.resume();
+    }
   };
 
   private resize = (): void => {
@@ -359,6 +379,7 @@ export class Game {
     if (!this.isTouch) this.input.requestPointerLock();
     this.state = 'playing';
     this.screens.hideTitle();
+    this.screens.hideAllOverlays();
     this.events.emit('hud:visible', { visible: true });
     this.hud.setGravity(false);
     this.touch.setActive(this.isTouch);
@@ -380,6 +401,104 @@ export class Game {
     this.events.emit('game:started', {});
   }
 
+  private beginNewGame(): void {
+    if (this.state !== 'title') return;
+    this.audio.uiClick();
+    this.save.clear();
+    this.echoes.reset();
+    this.lanterns.reset();
+    this.risingWay.reset();
+    this.portal.reset();
+    this.player.reset();
+    this.sky.setProgress(0);
+    this.movedOnce = false;
+    this.lookedOnce = false;
+    this.jumpedOnce = false;
+    this.flippedOnce = false;
+    this.skywellUsed = false;
+    this.bridgeCrossed = false;
+    this.hud.resetForNewRun();
+    this.enter();
+  }
+
+  private pause(): void {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+    this.input.enabled = false;
+    this.input.exitPointerLock();
+    this.touch.setActive(false);
+    this.screens.showPause();
+  }
+
+  private resume(): void {
+    if (this.state !== 'paused') return;
+    this.state = 'playing';
+    this.screens.hidePause();
+    this.screens.hideAllOverlays();
+    this.input.enabled = true;
+    this.touch.setActive(this.isTouch);
+    if (!this.isTouch) this.input.requestPointerLock();
+    this.updateGuide();
+  }
+
+  private restartCheckpoint(): void {
+    if (this.state !== 'paused') return;
+    this.audio.uiClick();
+    this.player.respawn();
+    this.cameraRig.snap();
+    this.resume();
+  }
+
+  private returnToTitle(): void {
+    if (this.state !== 'paused' && this.state !== 'complete' && this.state !== 'ending') return;
+    this.audio.uiClick();
+    this.state = 'title';
+    this.input.enabled = false;
+    this.input.exitPointerLock();
+    this.touch.setActive(false);
+    this.screens.hideAllOverlays();
+    this.screens.hideComplete();
+    this.events.emit('hud:visible', { visible: false });
+    this.cameraRig.setMode('title');
+    this.screens.showTitle(this.isTouch ? 'Tap to enter' : this.save.hasProgress ? 'Click to continue' : 'Click to enter world');
+  }
+
+  private openSettings(): void {
+    this.screens.hideAllOverlays();
+    if (this.state === 'paused') this.screens.showPause();
+    this.screens.showSettings();
+    this.screens.setMuteLabel(this.audio.muted);
+  }
+
+  private openControls(): void {
+    this.screens.hideAllOverlays();
+    if (this.state === 'paused') this.screens.showPause();
+    this.screens.showControls();
+  }
+
+  private openCredits(): void {
+    this.screens.hideAllOverlays();
+    if (this.state === 'paused') this.screens.showPause();
+    this.screens.showCredits();
+  }
+
+  private closeOverlays(): void {
+    this.screens.hideSettings();
+    this.screens.hideControls();
+    this.screens.hideCredits();
+  }
+
+  private setVolume(value: number): void {
+    this.audio.setVolume(value);
+  }
+
+  private toggleMuteUI(): void {
+    const muted = this.audio.toggleMute();
+    this.screens.setMuteLabel(muted);
+    document.querySelector('#btn-sound')?.classList.toggle('muted', muted);
+    document.querySelector('#btn-sound')?.setAttribute('aria-pressed', String(muted));
+  }
+
   private beginEnding(): void {
     if (this.state !== 'playing') return;
     this.state = 'ending';
@@ -396,8 +515,8 @@ export class Game {
     this.save.saveCompleted();
     this.finalStats = {
       time: this.playTime,
-      motes: 0,
-      total: 0,
+      motes: this.echoes.readCount,
+      total: this.echoes.total,
       flips: this.player.flipCount,
     };
     this.endingTimer = 2.1;
@@ -405,6 +524,7 @@ export class Game {
 
   /** "Keep wandering" on the completion screen. */
   continueWandering(): void {
+    this.screens.hideAllOverlays();
     if (this.state !== 'complete') return;
     this.audio.uiClick();
     this.state = 'playing';
@@ -420,7 +540,8 @@ export class Game {
 
   /** "Begin again": clears saved progress and resets the world. */
   restart(): void {
-    if (this.state !== 'complete' && this.state !== 'ending') return;
+    if (this.state !== 'complete' && this.state !== 'ending' && this.state !== 'paused') return;
+    this.screens.hideAllOverlays();
     this.audio.uiClick();
     this.save.clear();
     this.echoes.reset();
@@ -717,7 +838,7 @@ export class Game {
         if (this.endingTimer <= 0) {
           this.state = 'complete';
           this.events.emit('game:complete', this.finalStats);
-          this.screens.showComplete();
+          this.screens.showComplete(this.finalStats.time, this.finalStats.motes, this.finalStats.total, this.finalStats.flips);
         }
       }
     }

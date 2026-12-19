@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { QualityTier } from '../game/config';
 
 export interface RendererOptions {
@@ -48,6 +52,8 @@ export class Renderer {
   private dprChanges = 0;
   private frameTime = 1 / 60;
   private adaptTimer = 0;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
 
   constructor(opts: RendererOptions) {
     this.scene = opts.scene;
@@ -72,6 +78,18 @@ export class Renderer {
     renderer.toneMappingExposure = 1.16;
     renderer.shadowMap.enabled = false;
     renderer.setClearColor(0x06050f, 1);
+
+    // Restrained bloom on capable tiers only; low tier stays direct for speed.
+    if (opts.quality !== 'low') {
+      const strength = opts.quality === 'high' ? 0.24 : 0.16;
+      const radius = opts.quality === 'high' ? 0.35 : 0.25;
+      const threshold = 0.78;
+      this.composer = new EffectComposer(renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), strength, radius, threshold);
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    }
 
     const deviceDpr = window.devicePixelRatio || 1;
     if (opts.quality === 'high') this.dprCap = Math.min(deviceDpr, 1.75);
@@ -105,6 +123,10 @@ export class Renderer {
     this.height = Math.max(1, Math.floor(height));
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.width, this.height, false);
+    if (this.composer) {
+      this.composer.setPixelRatio(this.dpr);
+      this.composer.setSize(this.width, this.height);
+    }
   }
 
   /**
@@ -131,7 +153,8 @@ export class Renderer {
   }
 
   render(): void {
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
   }
 
   dispose(): void {

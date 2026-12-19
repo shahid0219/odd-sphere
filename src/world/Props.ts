@@ -305,6 +305,34 @@ export class Props {
       scene.add(g);
     }
 
+    // ------------------------------------------------------ Landmarks ---
+    const landmarkMat = new THREE.MeshStandardMaterial({ color: 0x231d48, roughness: 0.88, metalness: 0.08, flatShading: true, emissive: 0x12103a, emissiveIntensity: 0.5 });
+    const capMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.4, 1.7), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    islands.forEach((isle, index) => {
+      const count = isle.radius > 7 ? 3 : 2;
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * TAU + index * 0.7;
+        const rr = isle.radius * 0.62;
+        const x = isle.x + Math.cos(a) * rr;
+        const z = isle.z + Math.sin(a) * rr;
+        if (isExcluded(x, z, exclusions, 0.8)) continue;
+        const h = 1.8 + (index % 3) * 0.9 + i * 0.4;
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, h, 6, 1), landmarkMat);
+        pillar.position.set(x, isle.y + h / 2, z);
+        pillar.rotation.y = a;
+        scene.add(pillar);
+        const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), capMat);
+        cap.position.set(x, isle.y + h + 0.2, z);
+        scene.add(cap);
+      }
+      // A low stone ring gives each island a distinct silhouette.
+      const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(isle.top).multiplyScalar(1.4), transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(isle.radius * 0.42, 0.04, 6, 48), ringMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(isle.x, isle.y + 0.12, isle.z);
+      scene.add(ring);
+    });
+
     // ----------------------------------------------------------- Debris ---
     const debrisCount = 54;
     const debrisGeo = new THREE.IcosahedronGeometry(1, 0);

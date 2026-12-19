@@ -163,7 +163,7 @@ your last lantern with all progress kept.
 | Language | **TypeScript** (strict) | Type-safe gameplay systems and UI contracts |
 | Build tool | **Vite 7** | Fast dev server, small production bundles, simple static output |
 | Rendering | **Three.js** (`r180`) | Scene graph, materials, shaders, instancing |
-| Glow and light | Additive materials, vertex colours, pooled sprites and a blob contact shadow | Soft glow without a post-processing chain or real-time shadow maps, so the frame stays cheap |
+| Glow and light | Additive materials, vertex colours, pooled sprites, a blob contact shadow and restrained bloom on capable tiers | Soft glow without real-time shadow maps; bloom stays subtle and is disabled on low quality |
 | Physics | **Rapier 3D** (`@dimforge/rapier3d-compat`) | Fixed island, stone and dais colliders with a kinematic character controller |
 | Animation | **GSAP** | Overlay fades, prompt and whisper transitions, respawn flash |
 | Audio | **Web Audio API** | Fully synthesised ambience and effects (chimes, bell, bridge rumble, whisper, updraft) |
@@ -392,6 +392,8 @@ valid spawn.
   or use `M` for sound.
 - **One hidden secret.** The echo on The Watcher's crown needs the sky-step described above. It is optional and not
   required to finish.
+- **Menus.** The title screen now offers New Game, Continue, Settings, Controls and Credits; `Esc` pauses the game with
+  Resume, Restart checkpoint, Settings, Controls and Main menu options.
 - **Fixed world layout.** The islands are hand-placed; there is no procedural generation.
 - **Rapier bundle size.** The physics engine adds about 830 kB (gzip). It loads before the title appears, behind the
   loading bar.

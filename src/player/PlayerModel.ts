@@ -13,19 +13,27 @@ export interface PlayerModelState {
 }
 
 /**
- * The wanderer: a small hooded figure with a glowing face, a chest core and
- * a hovering gravity ring. Built entirely from primitives.
+ * The wanderer: a small hooded figure with a glowing face, a chest core, a
+ * hovering gravity ring and articulated limbs. Built entirely from primitives
+ * and animated in code so there are no external asset or licensing concerns.
  */
 export class PlayerModel {
   readonly root = new THREE.Group();
   private visual = new THREE.Group();
+  private torso: THREE.Mesh;
+  private hood: THREE.Mesh;
+  private faceMat: THREE.MeshBasicMaterial;
+  private core: THREE.Mesh;
   private ring: THREE.Mesh;
   private ringInner: THREE.Mesh;
-  private core: THREE.Mesh;
-  private faceMat: THREE.MeshBasicMaterial;
   private ringMat: THREE.MeshBasicMaterial;
+  private leftArm: THREE.Group;
+  private rightArm: THREE.Group;
+  private leftLeg: THREE.Group;
+  private rightLeg: THREE.Group;
+  private cloak: THREE.Mesh;
   private yaw = Math.PI;
-  private bobPhase = 0;
+  private walkPhase = 0;
   private squash = 0;
   private squashVel = 0;
   private qYaw = new THREE.Quaternion();
@@ -39,64 +47,72 @@ export class PlayerModel {
 
     const cloakMat = new THREE.MeshStandardMaterial({ color: 0x2e2866, roughness: 0.72, metalness: 0.12, emissive: 0x1a1650, emissiveIntensity: 0.55 });
     const hoodMat = new THREE.MeshStandardMaterial({ color: 0x221c52, roughness: 0.8, metalness: 0.08, emissive: 0x141040, emissiveIntensity: 0.5 });
-    const scarfMat = new THREE.MeshStandardMaterial({
-      color: 0x3a2f7a,
-      emissive: 0x8a6bff,
-      emissiveIntensity: 0.9,
-      roughness: 0.5,
-    });
+    const limbMat = new THREE.MeshStandardMaterial({ color: 0x25205a, roughness: 0.76, metalness: 0.1, emissive: 0x12103a, emissiveIntensity: 0.45 });
+    const scarfMat = new THREE.MeshStandardMaterial({ color: 0x3a2f7a, emissive: 0x8a6bff, emissiveIntensity: 0.9, roughness: 0.5 });
 
-    const cloak = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.5, 6, 16), cloakMat);
-    cloak.position.y = -0.22;
-    cloak.castShadow = true;
-    this.visual.add(cloak);
+    this.cloak = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.58, 8, 16), cloakMat);
+    this.cloak.position.y = -0.18;
+    this.cloak.castShadow = true;
+    this.visual.add(this.cloak);
 
-    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.055, 8, 28), scarfMat);
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.055, 8, 28), scarfMat);
     scarf.rotation.x = Math.PI / 2;
     scarf.position.y = 0.3;
     this.visual.add(scarf);
 
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.27, 20, 16), hoodMat);
-    hood.position.y = 0.56;
-    hood.castShadow = true;
-    this.visual.add(hood);
+    this.torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.42, 6, 12), limbMat);
+    this.torso.position.y = 0.05;
+    this.visual.add(this.torso);
+
+    this.hood = new THREE.Mesh(new THREE.SphereGeometry(0.29, 24, 18), hoodMat);
+    this.hood.position.y = 0.62;
+    this.hood.castShadow = true;
+    this.visual.add(this.hood);
 
     this.faceMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 2.2, 2.6) });
-    const face = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 12), this.faceMat);
-    face.position.set(0, 0.56, 0.17);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.135, 16, 12), this.faceMat);
+    face.position.set(0, 0.62, 0.19);
     this.visual.add(face);
 
     const coreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 1.6, 0.65) });
-    this.core = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), coreMat);
-    this.core.position.set(0, 0.06, 0.3);
+    this.core = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), coreMat);
+    this.core.position.set(0, 0.12, 0.32);
     this.visual.add(this.core);
 
-    this.ringMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.45, 1.7, 2.1),
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false,
-    });
-    this.ring = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.022, 6, 48), this.ringMat);
+    this.ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 1.7, 2.1), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    this.ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.024, 6, 48), this.ringMat);
     this.ring.rotation.x = Math.PI / 2;
-    this.ring.position.y = -0.62;
+    this.ring.position.y = -0.66;
     this.visual.add(this.ring);
 
-    this.ringInner = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.014, 6, 40), this.ringMat);
+    this.ringInner = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.016, 6, 40), this.ringMat);
     this.ringInner.rotation.x = Math.PI / 2;
-    this.ringInner.position.y = -0.5;
+    this.ringInner.position.y = -0.52;
     this.visual.add(this.ringInner);
 
-    const halo = createGlowSprite(new THREE.Color(0.35, 1.2, 1.5), 1.7, 0.32);
+    const halo = createGlowSprite(new THREE.Color(0.35, 1.2, 1.5), 1.8, 0.32);
     halo.position.set(0, 0.2, 0);
     this.visual.add(halo);
+
+    this.leftArm = this.makeLimb(limbMat, -0.34, 0.25);
+    this.rightArm = this.makeLimb(limbMat, 0.34, 0.25);
+    this.leftLeg = this.makeLimb(limbMat, -0.16, -0.55);
+    this.rightLeg = this.makeLimb(limbMat, 0.16, -0.55);
+    this.visual.add(this.leftArm, this.rightArm, this.leftLeg, this.rightLeg);
 
     scene.add(this.root);
   }
 
-  /** Triggers a landing squash. `strength` is 0..1. */
+  private makeLimb(material: THREE.Material, x: number, y: number): THREE.Group {
+    const group = new THREE.Group();
+    group.position.set(x, y, 0);
+    const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.34, 4, 8), material);
+    mesh.position.y = -0.18;
+    mesh.castShadow = true;
+    group.add(mesh);
+    return group;
+  }
+
   land(strength: number): void {
     this.squashVel = -strength * 2.6;
   }
@@ -104,7 +120,6 @@ export class PlayerModel {
   update(dt: number, s: PlayerModelState): void {
     this.root.position.copy(s.pos);
 
-    // Face the direction of travel.
     const moving = s.moveDir.lengthSq() > 0.01;
     if (moving) {
       const targetYaw = Math.atan2(s.moveDir.x, s.moveDir.z);
@@ -114,25 +129,39 @@ export class PlayerModel {
     this.qRoll.setFromAxisAngle(this.axisZ, Math.PI * s.flipT);
     this.root.quaternion.copy(this.qYaw).multiply(this.qRoll);
 
-    // Bob while walking, breathe while idle.
-    if (s.grounded && s.speed > 0.6) {
-      this.bobPhase += dt * (4.5 + s.speed * 0.9);
-      this.visual.position.y = damp(this.visual.position.y, Math.sin(this.bobPhase) * 0.045, 16, dt);
+    const movingOnGround = s.grounded && s.speed > 0.5;
+    if (movingOnGround) {
+      this.walkPhase += dt * (5.2 + s.speed * 0.95);
     } else {
-      this.visual.position.y = damp(this.visual.position.y, Math.sin(s.time * 1.8) * 0.045, 5, dt);
+      this.walkPhase = damp(this.walkPhase, 0, 6, dt);
     }
 
-    // Lean into movement / gravity.
-    const targetLean = s.grounded ? Math.min(0.22, s.speed * 0.022) : s.inverted ? -0.16 : 0.12;
+    const stride = movingOnGround ? Math.min(1, s.speed / 7.6) : 0;
+    const swing = Math.sin(this.walkPhase) * 0.55 * stride;
+    const counter = Math.cos(this.walkPhase) * 0.45 * stride;
+
+    if (s.grounded) {
+      this.leftLeg.rotation.x = damp(this.leftLeg.rotation.x, swing, 16, dt);
+      this.rightLeg.rotation.x = damp(this.rightLeg.rotation.x, -swing, 16, dt);
+      this.leftArm.rotation.x = damp(this.leftArm.rotation.x, -counter, 16, dt);
+      this.rightArm.rotation.x = damp(this.rightArm.rotation.x, counter, 16, dt);
+      this.visual.position.y = damp(this.visual.position.y, Math.sin(this.walkPhase * 2) * 0.04 * stride + Math.sin(s.time * 1.8) * 0.02, 12, dt);
+    } else {
+      this.leftLeg.rotation.x = damp(this.leftLeg.rotation.x, -0.55, 10, dt);
+      this.rightLeg.rotation.x = damp(this.rightLeg.rotation.x, -0.55, 10, dt);
+      this.leftArm.rotation.x = damp(this.leftArm.rotation.x, 0.7, 10, dt);
+      this.rightArm.rotation.x = damp(this.rightArm.rotation.x, 0.7, 10, dt);
+      this.visual.position.y = damp(this.visual.position.y, Math.sin(s.time * 1.8) * 0.02, 5, dt);
+    }
+
+    const targetLean = s.grounded ? Math.min(0.2, s.speed * 0.02) : s.inverted ? -0.16 : 0.14;
     this.visual.rotation.x = damp(this.visual.rotation.x, targetLean, 8, dt);
 
-    // Landing squash spring.
     this.squashVel += (-this.squash * 150 - this.squashVel * 15) * dt;
     this.squash += this.squashVel * dt;
     const sq = Math.max(-0.35, Math.min(0.35, this.squash));
-    this.visual.scale.set(1 - sq * 0.32, 1 + sq * 0.5, 1 - sq * 0.32);
+    this.visual.scale.set(1 - sq * 0.3, 1 + sq * 0.45, 1 - sq * 0.3);
 
-    // Hover rings and core pulse.
     const spin = s.inverted ? 3.4 : 1.5;
     this.ring.rotation.z += dt * spin;
     this.ringInner.rotation.z -= dt * spin * 1.4;
