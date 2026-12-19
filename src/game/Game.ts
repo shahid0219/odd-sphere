@@ -21,6 +21,8 @@ import { Sky } from '../world/Sky';
 import { buildIslands, type IslandVisual } from '../world/Islands';
 import { Props } from '../world/Props';
 import { Particles } from '../world/Particles';
+import { Exploration } from '../gameplay/Exploration';
+import { Fauna } from '../world/Fauna';
 import { Player } from '../player/Player';
 import { PlayerModel } from '../player/PlayerModel';
 import { CameraRig } from '../player/CameraRig';
@@ -99,6 +101,8 @@ export class Game {
   private islands: IslandVisual[] = [];
   private props!: Props;
   private particles!: Particles;
+  private exploration!: Exploration;
+  private fauna!: Fauna;
   private portal!: Portal;
   private echoes!: Echoes;
   private lanterns!: Checkpoints;
@@ -140,7 +144,7 @@ export class Game {
   private queueJump = false;
   private queueFlip = false;
   private endingTimer = 0;
-  private finalStats = { time: 0, motes: 0, total: 0, flips: 0 };
+  private finalStats = { time: 0, motes: 0, total: 0, flips: 0, relics: 0, relicTotal: 0 };
   private recovering = false;
   private tmpVec = new THREE.Vector3();
 
@@ -177,6 +181,8 @@ export class Game {
     onProgress(0.42, 'Scattering the light');
     this.particles = new Particles(this.scene);
     this.props = new Props(this.scene, ISLANDS, EXCLUSIONS, this.audio);
+    this.exploration = new Exploration(this.scene, this.physics, ISLANDS, this.save, this.events, this.audio);
+    this.fauna = new Fauna(this.scene, ISLANDS);
     this.portal = new Portal(this.scene, this.physics, this.events, this.audio);
     this.echoes = new Echoes(this.scene, ECHOES, this.events);
     this.lanterns = new Checkpoints(this.scene, this.events, this.audio, LANTERNS, this.save.lanterns);
@@ -311,6 +317,19 @@ export class Game {
 
     this.events.on('portal:entered', () => this.beginEnding());
 
+    this.events.on('relic:found', () => {
+      this.hud.showNotice('Discovery found', 2400);
+    });
+    this.events.on('switch:activated', ({ label }) => {
+      this.hud.showNotice(label, 2200);
+    });
+    this.events.on('secret:opened', () => {
+      this.hud.showNotice('A hidden path opens', 2600);
+    });
+    this.events.on('platform:raised', () => {
+      this.hud.showNotice('A platform rises', 2200);
+    });
+
     this.events.on('player:landed', ({ impact }) => {
       if (impact > 4) this.cameraRig.shake(Math.min(0.42, impact * 0.02));
       this.playerModel.land(Math.min(1, impact / 18));
@@ -409,6 +428,7 @@ export class Game {
     this.lanterns.reset();
     this.risingWay.reset();
     this.portal.reset();
+    this.exploration.reset();
     this.player.reset();
     this.sky.setProgress(0);
     this.movedOnce = false;
@@ -518,6 +538,8 @@ export class Game {
       motes: this.echoes.readCount,
       total: this.echoes.total,
       flips: this.player.flipCount,
+      relics: this.exploration.relicCount,
+      relicTotal: this.exploration.relicTotal,
     };
     this.endingTimer = 2.1;
   }
@@ -548,6 +570,7 @@ export class Game {
     this.lanterns.reset();
     this.risingWay.reset();
     this.portal.reset();
+    this.exploration.reset();
     this.player.reset();
     this.sky.setProgress(0);
     this.cameraRig.resetView(START.yaw, START.pitch);
@@ -609,6 +632,11 @@ export class Game {
       this.setPrompt(null);
       return;
     }
+    const interactable = this.exploration.nearInteractable(this.player.pos);
+    if (interactable) {
+      this.setPrompt({ key: 'E', label: interactable.label, action: 'interact' });
+      return;
+    }
     if (this.risingWay.nearBell(this.player.pos) && !this.risingWay.bellRung) {
       this.setPrompt({ key: 'E', label: 'Ring the bell', action: 'interact' });
       return;
@@ -626,6 +654,7 @@ export class Game {
 
   private tryInteract(): void {
     if (this.state !== 'playing') return;
+    if (this.exploration.tryInteract(this.player.pos)) return;
     if (this.risingWay.nearBell(this.player.pos)) {
       this.risingWay.ring();
     }
@@ -821,6 +850,8 @@ export class Game {
       }
       this.updatePrompts(portalStatus);
       this.updateGuide();
+      this.exploration.update(dt, time, this.player.pos);
+      this.fauna.update(dt, time, this.player.pos);
       this.props.update(dt, time, this.player.pos);
       this.audio.update(dt, this.player.inverted, portalStatus === 'near' ? 1 : 0, this.player.lifting ? 1 : 0);
       this.updateBlob(dt);
@@ -830,6 +861,8 @@ export class Game {
       portalStatus = this.portal.update(dt, time, null);
       this.lanterns.update(dt, time, null, false, false);
       this.echoes.update(dt, time, null);
+      this.exploration.update(dt, time, null);
+      this.fauna.update(dt, time, this.player.pos);
       this.props.update(dt, time, this.player.pos);
       this.updatePrompts(portalStatus);
       this.blob.visible = false;
@@ -838,7 +871,7 @@ export class Game {
         if (this.endingTimer <= 0) {
           this.state = 'complete';
           this.events.emit('game:complete', this.finalStats);
-          this.screens.showComplete(this.finalStats.time, this.finalStats.motes, this.finalStats.total, this.finalStats.flips);
+          this.screens.showComplete(this.finalStats.time, this.finalStats.motes, this.finalStats.total, this.finalStats.flips, this.finalStats.relics, this.finalStats.relicTotal);
         }
       }
     }

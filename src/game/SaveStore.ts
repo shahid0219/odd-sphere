@@ -8,12 +8,16 @@ export interface SaveData {
   completed: boolean;
   tutorials: string[];
   visitedIslands: string[];
+  relics: string[];
+  secrets: string[];
+  switches: string[];
+  platforms: string[];
 }
 
 const STORAGE_KEY = 'oddsphere.save.v3';
 
 function emptyData(): SaveData {
-  return { version: 3, motes: [], lanterns: [], echoes: [], bridgeOpen: false, lastLantern: null, completed: false, tutorials: [], visitedIslands: [] };
+  return { version: 3, motes: [], lanterns: [], echoes: [], bridgeOpen: false, lastLantern: null, completed: false, tutorials: [], visitedIslands: [], relics: [], secrets: [], switches: [], platforms: [] };
 }
 
 function stringList(value: unknown): string[] {
@@ -39,6 +43,10 @@ function loadRaw(): SaveData {
           completed: parsed.completed === true,
           tutorials: stringList(parsed.tutorials),
           visitedIslands: stringList(parsed.visitedIslands),
+          relics: stringList(parsed.relics),
+          secrets: stringList(parsed.secrets),
+          switches: stringList(parsed.switches),
+          platforms: stringList(parsed.platforms),
         };
       }
     }
@@ -61,6 +69,10 @@ function loadRaw(): SaveData {
           completed: parsed.completed === true,
           tutorials: [],
           visitedIslands: [],
+          relics: [],
+          secrets: [],
+          switches: [],
+          platforms: [],
         };
       }
     }
@@ -132,6 +144,22 @@ export class SaveStore {
     return this.data.visitedIslands;
   }
 
+  get relics(): readonly string[] {
+    return this.data.relics;
+  }
+
+  get secrets(): readonly string[] {
+    return this.data.secrets;
+  }
+
+  get switches(): readonly string[] {
+    return this.data.switches;
+  }
+
+  get platforms(): readonly string[] {
+    return this.data.platforms;
+  }
+
   isLearned(topic: string): boolean {
     return this.data.tutorials.includes(topic);
   }
@@ -179,6 +207,30 @@ export class SaveStore {
   saveCompleted(): void {
     if (this.data.completed) return;
     this.data.completed = true;
+    this.flush();
+  }
+
+  saveRelic(id: string): void {
+    if (this.data.relics.includes(id)) return;
+    this.data.relics.push(id);
+    this.flush();
+  }
+
+  saveSecret(id: string): void {
+    if (this.data.secrets.includes(id)) return;
+    this.data.secrets.push(id);
+    this.flush();
+  }
+
+  saveSwitch(id: string): void {
+    if (this.data.switches.includes(id)) return;
+    this.data.switches.push(id);
+    this.flush();
+  }
+
+  savePlatform(id: string): void {
+    if (this.data.platforms.includes(id)) return;
+    this.data.platforms.push(id);
     this.flush();
   }
 

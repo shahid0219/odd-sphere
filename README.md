@@ -394,6 +394,8 @@ valid spawn.
   required to finish.
 - **Menus.** The title screen now offers New Game, Continue, Settings, Controls and Credits; `Esc` pauses the game with
   Resume, Restart checkpoint, Settings, Controls and Main menu options.
+- **Exploration.** Each island now hides a discovery relic behind traversal or gravity puzzles, ancient switches open
+  hidden paths or raise platforms, and small sky creatures circle the islands. Discovery progress is saved.
 - **Fixed world layout.** The islands are hand-placed; there is no procedural generation.
 - **Rapier bundle size.** The physics engine adds about 830 kB (gzip). It loads before the title appears, behind the
   loading bar.

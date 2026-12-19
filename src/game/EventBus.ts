@@ -11,13 +11,17 @@ export interface GameEvents {
   'lantern:lit': { id: string; name: string };
   'echo:show': { text: string };
   'echo:read': { id: string };
+  'relic:found': { id: string; text: string };
+  'switch:activated': { id: string; label: string };
+  'secret:opened': { id: string };
+  'platform:raised': { id: string };
   'bridge:rising': Record<string, never>;
   'bridge:open': Record<string, never>;
   'portal:awakened': Record<string, never>;
   'portal:entered': Record<string, never>;
   'game:started': Record<string, never>;
   'game:restarted': Record<string, never>;
-  'game:complete': { time: number; motes: number; total: number; flips: number };
+  'game:complete': { time: number; motes: number; total: number; flips: number; relics: number; relicTotal: number };
   'gravity:changed': { inverted: boolean; automatic?: boolean };
   'player:jumped': Record<string, never>;
   'player:landed': { impact: number };

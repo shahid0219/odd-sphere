@@ -333,6 +333,55 @@ export class Props {
       scene.add(ring);
     });
 
+    // --------------------------------------------------- Set pieces ---
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x231d48, roughness: 0.88, metalness: 0.08, flatShading: true, emissive: 0x12103a, emissiveIntensity: 0.45 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 1.3, 1.7), transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    for (const isle of islands) {
+      if (isle.id === 'threshold') {
+        for (const side of [-1, 1]) {
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.2, 0.5), stoneMat);
+          pillar.position.set(isle.x + side * 2.6, isle.y + 1.6, isle.z - 3.2);
+          scene.add(pillar);
+        }
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.5, 0.6), stoneMat);
+        lintel.position.set(isle.x, isle.y + 3.4, isle.z - 3.2);
+        lintel.rotation.z = 0.06;
+        scene.add(lintel);
+      } else if (isle.id === 'watcher') {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(1.5, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), stoneMat);
+        dome.position.set(isle.x, isle.y + 0.1, isle.z);
+        scene.add(dome);
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.25, 2.2, 6), glowMat);
+        spire.position.set(isle.x, isle.y + 2.4, isle.z);
+        scene.add(spire);
+      } else if (isle.id === 'shard') {
+        const monolith = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.6, 0.7), stoneMat);
+        monolith.position.set(isle.x, isle.y + 2.3, isle.z);
+        monolith.rotation.y = 0.4;
+        scene.add(monolith);
+        const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), glowMat);
+        cap.position.set(isle.x, isle.y + 4.9, isle.z);
+        scene.add(cap);
+      } else if (isle.id === 'ember') {
+        const forge = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 0.7, 8), stoneMat);
+        forge.position.set(isle.x + 3.0, isle.y + 0.35, isle.z + 1.0);
+        scene.add(forge);
+      } else if (isle.id === 'garden') {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 6.0, 8), stoneMat);
+        trunk.position.set(isle.x - 6.0, isle.y + 3.0, isle.z - 3.0);
+        scene.add(trunk);
+        const canopy = new THREE.Mesh(new THREE.SphereGeometry(2.4, 10, 8), new THREE.MeshStandardMaterial({ color: 0x2f7a62, roughness: 0.9, flatShading: true }));
+        canopy.position.set(isle.x - 6.0, isle.y + 7.2, isle.z - 3.0);
+        scene.add(canopy);
+      } else if (isle.id === 'veil') {
+        for (const side of [-1, 1]) {
+          const mon = new THREE.Mesh(new THREE.BoxGeometry(0.55, 4.2, 0.55), stoneMat);
+          mon.position.set(isle.x + side * 3.4, isle.y + 2.1, isle.z + 1.6);
+          scene.add(mon);
+        }
+      }
+    }
+
     // ----------------------------------------------------------- Debris ---
     const debrisCount = 54;
     const debrisGeo = new THREE.IcosahedronGeometry(1, 0);

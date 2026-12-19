@@ -149,10 +149,10 @@ export class Screens {
     });
   }
 
-  showComplete(time = 0, motes = 0, total = 0, flips = 0): void {
+  showComplete(time = 0, motes = 0, total = 0, flips = 0, relics = 0, relicTotal = 0): void {
     this.complete.classList.remove('hidden');
     const stats = this.complete.querySelector<HTMLElement>('#complete-stats');
-    if (stats) stats.textContent = `${motes} of ${total} echoes · ${Math.round(time)} seconds · ${flips} gravity flips`;
+    if (stats) stats.textContent = `${motes} of ${total} echoes · ${relics} of ${relicTotal} discoveries · ${Math.round(time)} seconds · ${flips} gravity flips`;
   }
 
   hideComplete(): void {
