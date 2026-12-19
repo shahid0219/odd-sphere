@@ -23,10 +23,8 @@ function wobble(x: number, y: number, z: number): number {
 const rockMaterial = new THREE.MeshStandardMaterial({
   vertexColors: true,
   flatShading: true,
-  roughness: 0.9,
-  metalness: 0.04,
-  emissive: 0x0a0820,
-  emissiveIntensity: 0.55,
+  roughness: 0.96,
+  metalness: 0.0,
 });
 
 const spikeGeometry = new THREE.ConeGeometry(1, 1, 6, 1);
@@ -127,7 +125,7 @@ export function buildIslands(scene: THREE.Scene, defs: IslandDef[]): IslandVisua
     const rimMat = new THREE.MeshBasicMaterial({
       color: rimColor,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,

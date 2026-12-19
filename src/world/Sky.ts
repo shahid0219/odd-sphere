@@ -14,28 +14,49 @@ const SKY_FRAG = /* glsl */ `
   uniform vec3 uTop;
   uniform vec3 uHorizon;
   uniform vec3 uBottom;
+  uniform vec3 uSunDir;
   uniform float uTime;
   varying vec3 vDir;
+
+  float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+  float noise(vec2 p){
+    vec2 i = floor(p); vec2 f = fract(p);
+    f = f*f*(3.0-2.0*f);
+    float a = hash(i);
+    float b = hash(i+vec2(1.0,0.0));
+    float c = hash(i+vec2(0.0,1.0));
+    float d = hash(i+vec2(1.0,1.0));
+    return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
+  }
+  float fbm(vec2 p){
+    float v = 0.0; float a = 0.5;
+    for(int i=0;i<5;i++){ v += a*noise(p); p *= 2.1; a *= 0.5; }
+    return v;
+  }
 
   void main() {
     vec3 d = normalize(vDir);
     float h = d.y;
 
-    vec3 col = mix(uHorizon, uTop, smoothstep(0.0, 0.7, h));
-    col = mix(col, uBottom, smoothstep(0.0, -0.6, h));
+    vec3 col = mix(uHorizon, uTop, smoothstep(0.0, 0.72, h));
+    col = mix(col, uBottom, smoothstep(0.0, -0.55, h));
 
-    // Slow aurora ribbons drifting across the upper sky.
-    float band = exp(-pow((h - 0.3 - 0.07 * sin(d.x * 3.0 + uTime * 0.06)) * 4.6, 2.0));
-    float flow = 0.5 + 0.5 * sin(d.x * 7.0 + d.z * 5.0 + uTime * 0.2 + sin(d.z * 4.0 - uTime * 0.12) * 1.8);
-    float flow2 = 0.5 + 0.5 * sin(d.x * 11.0 - d.z * 8.0 - uTime * 0.15);
-    vec3 aurora = mix(vec3(0.05, 0.42, 0.5), vec3(0.34, 0.18, 0.72), flow2);
-    col += aurora * band * (0.2 + 0.8 * flow) * 0.5;
+    // Sun glow and soft rays.
+    float sun = max(dot(d, uSunDir), 0.0);
+    col += vec3(1.0, 0.82, 0.62) * pow(sun, 24.0) * 0.55;
+    col += vec3(1.0, 0.7, 0.45) * pow(sun, 4.0) * 0.12;
 
-    // A faint violet glow on the horizon toward the high islands.
-    vec2 horizonDir = normalize(vec2(d.x, d.z) + 1e-5);
-    float toward = pow(max(0.0, dot(horizonDir, normalize(vec2(0.12, -1.0)))), 4.0);
-    float low = exp(-pow((h - 0.04) * 4.5, 2.0));
-    col += vec3(0.22, 0.12, 0.42) * toward * low * 0.55;
+    // Moving cloud deck.
+    vec2 cloudUV = d.xz / max(0.05, d.y + 0.18) * 0.9 + vec2(uTime * 0.004, uTime * 0.002);
+    float clouds = fbm(cloudUV * 2.6);
+    clouds = smoothstep(0.42, 0.78, clouds);
+    float cloudMask = smoothstep(0.0, 0.25, h) * (1.0 - smoothstep(0.75, 1.0, h));
+    vec3 cloudColor = mix(vec3(0.92, 0.9, 0.98), vec3(1.0, 0.96, 0.9), 0.5 + 0.5*sun);
+    col = mix(col, cloudColor, clouds * cloudMask * 0.72);
+
+    // Atmospheric haze toward the horizon.
+    float haze = exp(-abs(h) * 4.0);
+    col = mix(col, uHorizon * 0.85 + vec3(0.08, 0.06, 0.12), haze * 0.45);
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -69,17 +90,13 @@ const PLANET_FRAG = /* glsl */ `
   }
 `;
 
-/**
- * The sky dome, stars, the great ringed Odd Sphere and distant isles.
- * The whole group follows the camera so it reads as infinitely far away.
- */
 export class Sky {
   readonly group = new THREE.Group();
-  /** Sun light that drives the world's day/night cycle. */
   readonly sunLight: THREE.DirectionalLight;
   readonly hemiLight: THREE.HemisphereLight;
-  private dayTime = 0.12;
-  private readonly dayLength = 360;
+  private scene?: THREE.Scene;
+  private dayTime = 0.18;
+  private readonly dayLength = 420;
   private skyMat: THREE.ShaderMaterial;
   private planetMat: THREE.ShaderMaterial;
   private starsMat: THREE.PointsMaterial;
@@ -88,10 +105,12 @@ export class Sky {
   private planetHaloMat: THREE.SpriteMaterial;
   private planetBase = new THREE.Vector3(-88, 104, -248);
   private farRocks: Array<{ group: THREE.Group; baseY: number; phase: number }> = [];
+  private mountains: THREE.Group;
   private progress = 0;
   private pulseAmount = 0;
 
   constructor(scene?: THREE.Scene) {
+    this.scene = scene;
     this.group.name = 'sky';
 
     this.hemiLight = new THREE.HemisphereLight(0x9aa8ff, 0x2c2056, 1.75);
@@ -103,14 +122,14 @@ export class Sky {
       scene.add(this.sunLight, this.sunLight.target);
     }
 
-    // --- Dome -------------------------------------------------------------
     this.skyMat = new THREE.ShaderMaterial({
       vertexShader: SKY_VERT,
       fragmentShader: SKY_FRAG,
       uniforms: {
-        uTop: { value: new THREE.Color('#070518') },
-        uHorizon: { value: new THREE.Color('#2b1b5c') },
-        uBottom: { value: new THREE.Color('#0a0820') },
+        uTop: { value: new THREE.Color('#0b1f4a') },
+        uHorizon: { value: new THREE.Color('#ffb07a') },
+        uBottom: { value: new THREE.Color('#1a2a4a') },
+        uSunDir: { value: new THREE.Vector3(0.2, 0.6, 0.3).normalize() },
         uTime: { value: 0 },
       },
       side: THREE.BackSide,
@@ -122,9 +141,9 @@ export class Sky {
     dome.frustumCulled = false;
     this.group.add(dome);
 
-    // --- Stars ------------------------------------------------------------
+    // Stars.
     const rng = createRng(1337);
-    const starCount = 1200;
+    const starCount = 900;
     const positions = new Float32Array(starCount * 3);
     const colors = new Float32Array(starCount * 3);
     const palette = [new THREE.Color('#dfe8ff'), new THREE.Color('#9fe8ff'), new THREE.Color('#ffd9a8'), new THREE.Color('#c9b8ff')];
@@ -160,7 +179,7 @@ export class Sky {
     stars.frustumCulled = false;
     this.group.add(stars);
 
-    // --- The Odd Sphere (ringed planet) -----------------------------------
+    // Planet.
     this.planet = new THREE.Group();
     this.planet.position.copy(this.planetBase);
     this.planetMat = new THREE.ShaderMaterial({
@@ -195,7 +214,7 @@ export class Sky {
     this.planetHaloMat = halo.material as THREE.SpriteMaterial;
     this.group.add(this.planet);
 
-    // --- Distant floating isles (backdrop silhouettes) --------------------
+    // Distant floating isles.
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x1b1640, roughness: 1, metalness: 0, flatShading: true });
     const topMat = new THREE.MeshStandardMaterial({ color: 0x2a2a66, roughness: 1, metalness: 0, flatShading: true });
     const rimMat = new THREE.MeshBasicMaterial({
@@ -240,14 +259,28 @@ export class Sky {
       this.group.add(isle);
       this.farRocks.push({ group: isle, baseY: y, phase: x * 0.37 });
     }
+
+    // Distant mountains around the horizon.
+    this.mountains = new THREE.Group();
+    const mountainMat = new THREE.MeshStandardMaterial({ color: 0x101733, roughness: 1, metalness: 0, flatShading: true, fog: true });
+    const mGeo = new THREE.ConeGeometry(1, 1, 5, 1);
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      const rr = 280 + Math.sin(i * 1.7) * 40;
+      const h = 35 + Math.abs(Math.sin(i * 2.3)) * 70;
+      const r = 18 + Math.abs(Math.cos(i * 1.9)) * 24;
+      const m = new THREE.Mesh(mGeo, mountainMat);
+      m.position.set(Math.cos(a) * rr, -12, Math.sin(a) * rr);
+      m.scale.set(r, h, r);
+      this.mountains.add(m);
+    }
+    this.group.add(this.mountains);
   }
 
-  /** Raises the planet's glow and spin as motes are recovered (0..8). */
   setProgress(count: number): void {
     this.progress = count;
   }
 
-  /** A visible ripple from the Odd Sphere when a mote returns home. */
   pulse(): void {
     this.pulseAmount = Math.min(1.4, this.pulseAmount + 0.9);
   }
@@ -260,7 +293,6 @@ export class Sky {
     this.skyMat.uniforms.uTime.value = time;
     this.planetMat.uniforms.uTime.value = time;
     (this.planetMat.uniforms.uGlow.value as number) = 0.55 + p * 0.9 + this.pulseAmount * 0.8;
-    this.starsMat.opacity = 0.78 + 0.12 * Math.sin(time * 1.1);
     this.planet.rotation.y = time * (0.006 + p * 0.004 + this.pulseAmount * 0.02);
     this.planet.position.set(
       this.planetBase.x,
@@ -276,26 +308,30 @@ export class Sky {
     for (const rock of this.farRocks) {
       rock.group.position.y = rock.baseY + Math.sin(time * 0.12 + rock.phase) * 1.6;
     }
+    this.mountains.rotation.y = time * 0.002;
 
     // Day / night cycle.
-    const elev = Math.sin(this.dayTime * Math.PI * 2); // -1..1, 1 = noon
-    const dayAmt = (elev + 1) * 0.5; // 0 night .. 1 noon
+    const elev = Math.sin(this.dayTime * Math.PI * 2);
+    const dayAmt = (elev + 1) * 0.5;
     const dawnAmt = Math.max(0, 1 - Math.abs(this.dayTime - 0.0) * 6) + Math.max(0, 1 - Math.abs(this.dayTime - 1.0) * 6);
 
-    const nightTop = new THREE.Color('#070518');
-    const dayTop = new THREE.Color('#1a3a7a');
-    const dawnTop = new THREE.Color('#3a1f5c');
-    const top = nightTop.clone().lerp(dayTop, dayAmt).lerp(dawnTop, dawnAmt * 0.5);
-    const nightHor = new THREE.Color('#2b1b5c');
-    const dayHor = new THREE.Color('#ffb07a');
-    const dawnHor = new THREE.Color('#ff7a5c');
+    const nightTop = new THREE.Color('#070b1f');
+    const dayTop = new THREE.Color('#2b6fb0');
+    const dawnTop = new THREE.Color('#4a2a6c');
+    const top = nightTop.clone().lerp(dayTop, dayAmt).lerp(dawnTop, dawnAmt * 0.45);
+    const nightHor = new THREE.Color('#1b2050');
+    const dayHor = new THREE.Color('#ff9a66');
+    const dawnHor = new THREE.Color('#ff6a4a');
     const hor = nightHor.clone().lerp(dayHor, dayAmt).lerp(dawnHor, dawnAmt);
-    const nightBot = new THREE.Color('#0a0820');
-    const dayBot = new THREE.Color('#1a2a4a');
+    const nightBot = new THREE.Color('#050814');
+    const dayBot = new THREE.Color('#1a3254');
     const bot = nightBot.clone().lerp(dayBot, dayAmt);
     (this.skyMat.uniforms.uTop.value as THREE.Color).copy(top);
     (this.skyMat.uniforms.uHorizon.value as THREE.Color).copy(hor);
     (this.skyMat.uniforms.uBottom.value as THREE.Color).copy(bot);
+
+    const sunDir = new THREE.Vector3(Math.cos(this.dayTime * Math.PI * 2), elev, Math.sin(this.dayTime * Math.PI * 2)).normalize();
+    (this.skyMat.uniforms.uSunDir.value as THREE.Vector3).copy(sunDir);
 
     // Sun light follows the cycle.
     const az = this.dayTime * Math.PI * 2;
@@ -304,12 +340,17 @@ export class Sky {
     this.sunLight.target.position.set(0, 0, 0);
     const sunColor = elev > 0 ? new THREE.Color('#ffd7b0') : new THREE.Color('#4a6aff');
     this.sunLight.color.copy(sunColor);
-    this.sunLight.intensity = Math.max(0.05, elev * 1.6 + 0.3);
-    this.hemiLight.intensity = 0.9 + dayAmt * 0.85;
-    this.hemiLight.color.setRGB(0.6 + dayAmt * 0.3, 0.65 + dayAmt * 0.2, 0.95);
-    this.hemiLight.groundColor.setRGB(0.15 + dayAmt * 0.1, 0.12 + dayAmt * 0.08, 0.3);
+    this.sunLight.intensity = Math.max(0.05, elev * 1.6 + 0.35);
+    this.hemiLight.intensity = 0.9 + dayAmt * 0.9;
+    this.hemiLight.color.setRGB(0.55 + dayAmt * 0.35, 0.6 + dayAmt * 0.25, 0.9);
+    this.hemiLight.groundColor.setRGB(0.12 + dayAmt * 0.08, 0.1 + dayAmt * 0.06, 0.22);
 
-    // Stars brighter at night.
-    this.starsMat.opacity = 0.3 + (1 - dayAmt) * 0.6;
+    this.starsMat.opacity = 0.25 + (1 - dayAmt) * 0.65;
+
+    // Fog.
+    if (this.scene?.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(hor).lerp(top, 0.35);
+      this.scene.fog.density = 0.006 + (1 - dayAmt) * 0.004;
+    }
   }
 }

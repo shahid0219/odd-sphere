@@ -48,7 +48,7 @@ export class Particles {
     const glow = getGlowTexture();
 
     // --- Small cyan motes ------------------------------------------------
-    const moteCount = 620;
+    const moteCount = 260;
     this.motePositions = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
       const m: Mote = {
@@ -65,11 +65,11 @@ export class Particles {
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(this.motePositions, 3));
     const moteMat = new THREE.PointsMaterial({
-      size: 0.12,
+      size: 0.09,
       map: glow,
-      color: new THREE.Color(0.55, 1.35, 1.6),
+      color: new THREE.Color(0.7, 0.85, 1.0),
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.35,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       sizeAttenuation: true,
@@ -80,7 +80,7 @@ export class Particles {
     scene.add(this.motePoints);
 
     // --- Larger warm embers ---------------------------------------------
-    const emberCount = 130;
+    const emberCount = 50;
     this.emberPositions = new Float32Array(emberCount * 3);
     for (let i = 0; i < emberCount; i++) {
       const m: Mote = {
@@ -97,11 +97,11 @@ export class Particles {
     const emberGeo = new THREE.BufferGeometry();
     emberGeo.setAttribute('position', new THREE.BufferAttribute(this.emberPositions, 3));
     const emberMat = new THREE.PointsMaterial({
-      size: 0.26,
+      size: 0.2,
       map: glow,
-      color: new THREE.Color(1.9, 1.05, 0.5),
+      color: new THREE.Color(1.2, 0.7, 0.35),
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.28,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       sizeAttenuation: true,

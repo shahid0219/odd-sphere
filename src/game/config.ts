@@ -116,12 +116,12 @@ export const TITLE_FOCUS = { x: 0.8, y: 3.4, z: -7.0 } as const;
  * The Veil (portal + underside mote).
  */
 export const ISLANDS: IslandDef[] = [
-  { id: 'threshold', name: 'Threshold', x: 0, y: 0, z: 0, radius: 9.0, depth: 4.6, top: '#1f6068', rim: '#3b3568' },
-  { id: 'shard', name: 'Shard of the Deep', x: -14.6, y: 0.7, z: 3.9, radius: 4.2, depth: 3.4, top: '#4c2f7c', rim: '#3d2f68' },
-  { id: 'watcher', name: 'The Watcher', x: -4.8, y: 6.2, z: 2.0, radius: 3.4, depth: 2.4, top: '#2f5b48', rim: '#3d3a63', underside: true },
-  { id: 'ember', name: 'Ember Shelf', x: 13.8, y: 1.2, z: -7.2, radius: 4.9, depth: 3.0, top: '#70422f', rim: '#4a3157' },
-  { id: 'garden', name: 'Hanging Garden', x: 0.5, y: 2.4, z: -27.0, radius: 10.0, depth: 3.6, top: '#1e5f59', rim: '#3b3466' },
-  { id: 'veil', name: 'The Veil', x: 4.8, y: 10.2, z: -29.6, radius: 4.6, depth: 2.6, top: '#2b3b7a', rim: '#4a4685', underside: true },
+  { id: 'threshold', name: 'Threshold', x: 0, y: 0, z: 0, radius: 9.0, depth: 4.6, top: '#3f7a4a', rim: '#5a4a3a' },
+  { id: 'shard', name: 'Shard of the Deep', x: -14.6, y: 0.7, z: 3.9, radius: 4.2, depth: 3.4, top: '#3b2f5c', rim: '#3a3040' },
+  { id: 'watcher', name: 'The Watcher', x: -4.8, y: 6.2, z: 2.0, radius: 3.4, depth: 2.4, top: '#2f6b52', rim: '#3b4a3a', underside: true },
+  { id: 'ember', name: 'Ember Shelf', x: 13.8, y: 1.2, z: -7.2, radius: 4.9, depth: 3.0, top: '#7a3f2a', rim: '#4a3530' },
+  { id: 'garden', name: 'Hanging Garden', x: 0.5, y: 2.4, z: -27.0, radius: 10.0, depth: 3.6, top: '#2f7a62', rim: '#3a4a45' },
+  { id: 'veil', name: 'The Veil', x: 4.8, y: 10.2, z: -29.6, radius: 4.6, depth: 2.6, top: '#3a4a7a', rim: '#45406a', underside: true },
 ];
 
 /**

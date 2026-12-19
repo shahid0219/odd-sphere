@@ -50,6 +50,14 @@ export class Props {
   private clusters: ChimeCluster[] = [];
   private debris: Debris[] = [];
   private debrisMesh: THREE.InstancedMesh;
+  private tufts?: THREE.InstancedMesh;
+  private tuftData: Array<{ x:number;y:number;z:number;s:number;sy:number;rot:number;c:THREE.Color;phase:number }> = [];
+  private foliage?: THREE.InstancedMesh;
+  private treeData: Array<{ x:number;y:number;z:number;s:number;phase:number }> = [];
+  private water?: THREE.Mesh;
+  private waterMat?: THREE.ShaderMaterial;
+  private waterfalls: THREE.Mesh[] = [];
+  private waterfallMat?: THREE.ShaderMaterial;
   private dummy = new THREE.Object3D();
 
   constructor(
@@ -75,7 +83,7 @@ export class Props {
     const tuftGeo = new THREE.ConeGeometry(0.055, 0.5, 4, 1);
     tuftGeo.translate(0, 0.25, 0);
     const tuftMat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, flatShading: true });
-    const tuftPositions: Array<{ x: number; y: number; z: number; s: number; sy: number; rot: number; c: THREE.Color }> = [];
+    this.tuftData = [];
     const grassPalette = [new THREE.Color('#2e8f8a'), new THREE.Color('#3fb3b0'), new THREE.Color('#2a6f8f'), new THREE.Color('#58c9b8')];
     for (const isle of islands) {
       const count = Math.round(isle.radius * 9);
@@ -85,7 +93,7 @@ export class Props {
         const x = isle.x + Math.cos(a) * rr;
         const z = isle.z + Math.sin(a) * rr;
         if (isExcluded(x, z, exclusions, 0.2)) continue;
-        tuftPositions.push({
+        this.tuftData.push({
           x,
           y: isle.y,
           z,
@@ -93,12 +101,13 @@ export class Props {
           sy: randRange(rng, 0.7, 1.5),
           rot: rng() * TAU,
           c: grassPalette[Math.floor(rng() * grassPalette.length)],
+          phase: rng() * Math.PI * 2,
         });
       }
     }
-    const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, Math.max(1, tuftPositions.length));
+    const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, Math.max(1, this.tuftData.length));
     tufts.frustumCulled = false;
-    tuftPositions.forEach((t, i) => {
+    this.tuftData.forEach((t, i) => {
       this.dummy.position.set(t.x, t.y, t.z);
       this.dummy.rotation.set(0, t.rot, 0);
       this.dummy.scale.set(t.s, t.sy, t.s);
@@ -106,9 +115,50 @@ export class Props {
       tufts.setMatrixAt(i, this.dummy.matrix);
       tufts.setColorAt(i, t.c);
     });
-    tufts.count = tuftPositions.length;
+    tufts.count = this.tuftData.length;
+    this.tufts = tufts;
     if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
     scene.add(tufts);
+
+    // --------------------------------------------------------------- Trees ---
+    this.treeData = [];
+    const trunkGeo = new THREE.CylinderGeometry(0.07, 0.12, 1.0, 6);
+    trunkGeo.translate(0, 0.5, 0);
+    const foliageGeo = new THREE.ConeGeometry(0.55, 1.35, 7);
+    foliageGeo.translate(0, 1.35, 0);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2a1f18, roughness: 0.95, flatShading: true });
+    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x2f6b45, roughness: 0.9, flatShading: true });
+    const treePositions: Array<{ x:number;y:number;z:number;s:number;phase:number }> = [];
+    for (const isle of islands) {
+      const count = Math.max(2, Math.round(isle.radius * 0.55));
+      for (let i = 0; i < count; i++) {
+        const a = rng() * Math.PI * 2;
+        const rr = Math.sqrt(rng()) * isle.radius * 0.72;
+        const x = isle.x + Math.cos(a) * rr;
+        const z = isle.z + Math.sin(a) * rr;
+        if (isExcluded(x, z, exclusions, 0.6)) continue;
+        treePositions.push({ x, y: isle.y, z, s: randRange(rng, 0.85, 1.35), phase: rng() * Math.PI * 2 });
+      }
+    }
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, Math.max(1, treePositions.length));
+    const foliage = new THREE.InstancedMesh(foliageGeo, foliageMat, Math.max(1, treePositions.length));
+    trunks.frustumCulled = false;
+    foliage.frustumCulled = false;
+    treePositions.forEach((t, i) => {
+      this.dummy.position.set(t.x, t.y, t.z);
+      this.dummy.rotation.set(0, t.phase, 0);
+      this.dummy.scale.set(t.s, t.s, t.s);
+      this.dummy.updateMatrix();
+      trunks.setMatrixAt(i, this.dummy.matrix);
+      foliage.setMatrixAt(i, this.dummy.matrix);
+    });
+    trunks.count = treePositions.length;
+    foliage.count = treePositions.length;
+    trunks.instanceMatrix.needsUpdate = true;
+    foliage.instanceMatrix.needsUpdate = true;
+    scene.add(trunks, foliage);
+    this.treeData = treePositions;
+    this.foliage = foliage;
 
     // -------------------------------------------------------- Mushrooms ---
     const stemGeo = new THREE.CylinderGeometry(0.035, 0.06, 1, 5);
@@ -279,9 +329,122 @@ export class Props {
       });
     }
     scene.add(this.debrisMesh);
+
+    // --- Water plane -----------------------------------------------------
+    const waterVert = `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vWave;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        float w = sin(p.x*0.08 + uTime*0.8)*0.35 + sin(p.z*0.11 - uTime*0.6)*0.25;
+        p.y += w;
+        vWave = w;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }
+    `;
+    const waterFrag = `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vWave;
+      void main() {
+        vec3 deep = vec3(0.02, 0.08, 0.18);
+        vec3 shallow = vec3(0.08, 0.28, 0.42);
+        float f = 0.5 + 0.5*sin(vUv.x*12.0 + uTime*0.5)*sin(vUv.y*10.0 - uTime*0.4);
+        vec3 col = mix(deep, shallow, 0.35 + 0.2*f + vWave*0.15);
+        col += vec3(0.6,0.75,0.9)*pow(max(0.0, 1.0 - abs(vWave)*2.0), 4.0)*0.25;
+        gl_FragColor = vec4(col, 0.82);
+      }
+    `;
+    this.waterMat = new THREE.ShaderMaterial({
+      vertexShader: waterVert,
+      fragmentShader: waterFrag,
+      uniforms: { uTime: { value: 0 } },
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    });
+    const waterGeo = new THREE.PlaneGeometry(260, 260, 48, 48);
+    waterGeo.rotateX(-Math.PI / 2);
+    this.water = new THREE.Mesh(waterGeo, this.waterMat);
+    this.water.position.set(0, -16, 0);
+    scene.add(this.water);
+
+    // --- Waterfalls -------------------------------------------------------
+    const wfVert = `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `;
+    const wfFrag = `
+      uniform float uTime;
+      varying vec2 vUv;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+      void main() {
+        vec2 uv = vUv;
+        uv.y -= uTime * 1.4;
+        float n = hash(floor(uv*vec2(8.0, 24.0)));
+        float stream = smoothstep(0.4, 0.0, abs(fract(uv.x*6.0 + n*0.3) - 0.5));
+        float fade = smoothstep(0.0, 0.15, vUv.y) * (1.0 - smoothstep(0.85, 1.0, vUv.y));
+        vec3 col = vec3(0.7, 0.85, 1.0);
+        gl_FragColor = vec4(col, stream * 0.55 * fade);
+      }
+    `;
+    this.waterfallMat = new THREE.ShaderMaterial({
+      vertexShader: wfVert,
+      fragmentShader: wfFrag,
+      uniforms: { uTime: { value: 0 } },
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    });
+    const highIsles = islands.filter((i) => i.y > 4);
+    for (const isle of highIsles) {
+      const a = Math.atan2(isle.z, isle.x);
+      const x = isle.x + Math.cos(a) * isle.radius * 0.85;
+      const z = isle.z + Math.sin(a) * isle.radius * 0.85;
+      const h = isle.y + 16;
+      const geo = new THREE.PlaneGeometry(1.6, h, 1, 12);
+      const mesh = new THREE.Mesh(geo, this.waterfallMat);
+      mesh.position.set(x, isle.y - h * 0.5 + 0.5, z);
+      mesh.lookAt(0, mesh.position.y, 0);
+      scene.add(mesh);
+      this.waterfalls.push(mesh);
+    }
   }
 
   update(dt: number, time: number, playerPos: THREE.Vector3): void {
+    if (this.waterMat) this.waterMat.uniforms.uTime.value = time;
+    if (this.waterfallMat) this.waterfallMat.uniforms.uTime.value = time;
+    // Wind sway on grass tufts.
+    if (this.tufts) {
+      const tufts = this.tufts;
+      this.tuftData.forEach((t, i) => {
+        this.dummy.position.set(t.x, t.y, t.z);
+        this.dummy.rotation.set(Math.sin(time*1.7 + t.phase)*0.18, t.rot, Math.cos(time*1.3 + t.phase)*0.12);
+        this.dummy.scale.set(t.s, t.sy, t.s);
+        this.dummy.updateMatrix();
+        tufts.setMatrixAt(i, this.dummy.matrix);
+      });
+      tufts.instanceMatrix.needsUpdate = true;
+    }
+    // Wind sway on tree foliage.
+    if (this.foliage) {
+      const foliage = this.foliage;
+      this.treeData.forEach((t, i) => {
+        this.dummy.position.set(t.x, t.y + 0.9, t.z);
+        this.dummy.rotation.set(Math.sin(time*1.2 + t.phase)*0.06, t.phase, Math.cos(time*1.0 + t.phase)*0.05);
+        this.dummy.scale.set(t.s, t.s, t.s);
+        this.dummy.updateMatrix();
+        foliage.setMatrixAt(i, this.dummy.matrix);
+      });
+      foliage.instanceMatrix.needsUpdate = true;
+    }
     // Resonance crystals glow and chime as the wanderer passes.
     for (const c of this.clusters) {
       c.cooldown -= dt;
