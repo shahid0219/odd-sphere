@@ -53,7 +53,11 @@ export class Props {
   private tufts?: THREE.InstancedMesh;
   private tuftData: Array<{ x:number;y:number;z:number;s:number;sy:number;rot:number;c:THREE.Color;phase:number }> = [];
   private foliage?: THREE.InstancedMesh;
-  private treeData: Array<{ x:number;y:number;z:number;s:number;phase:number }> = [];
+  private roundFoliage?: THREE.InstancedMesh;
+  private slenderFoliage?: THREE.InstancedMesh;
+  private pineTrees: Array<{ x:number;y:number;z:number;s:number;phase:number;type:number }> = [];
+  private roundTrees: Array<{ x:number;y:number;z:number;s:number;phase:number;type:number }> = [];
+  private slenderTrees: Array<{ x:number;y:number;z:number;s:number;phase:number;type:number }> = [];
   private water?: THREE.Mesh;
   private waterMat?: THREE.ShaderMaterial;
   private waterfalls: THREE.Mesh[] = [];
@@ -73,6 +77,15 @@ export class Props {
     const key = new THREE.DirectionalLight(0xffd7b0, 2.0);
     key.position.set(-22, 34, 18);
     key.target.position.set(0, 4, -8);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.near = 1;
+    key.shadow.camera.far = 100;
+    key.shadow.camera.left = -40;
+    key.shadow.camera.right = 40;
+    key.shadow.camera.top = 40;
+    key.shadow.camera.bottom = -40;
+    key.shadow.bias = -0.0005;
     scene.add(key.target, key);
     const fill = new THREE.DirectionalLight(0x5fd6ff, 0.95);
     fill.position.set(26, 10, -30);
@@ -121,14 +134,21 @@ export class Props {
     scene.add(tufts);
 
     // --------------------------------------------------------------- Trees ---
-    this.treeData = [];
     const trunkGeo = new THREE.CylinderGeometry(0.07, 0.12, 1.0, 6);
     trunkGeo.translate(0, 0.5, 0);
-    const foliageGeo = new THREE.ConeGeometry(0.55, 1.35, 7);
-    foliageGeo.translate(0, 1.35, 0);
+    const pineGeo = new THREE.ConeGeometry(0.55, 1.35, 7);
+    pineGeo.translate(0, 1.35, 0);
+    const roundGeo = new THREE.SphereGeometry(0.62, 8, 6);
+    roundGeo.translate(0, 1.45, 0);
+    const slenderGeo = new THREE.ConeGeometry(0.32, 1.9, 6);
+    slenderGeo.translate(0, 1.9, 0);
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2a1f18, roughness: 0.95, flatShading: true });
-    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x2f6b45, roughness: 0.9, flatShading: true });
-    const treePositions: Array<{ x:number;y:number;z:number;s:number;phase:number }> = [];
+    const pineMat = new THREE.MeshStandardMaterial({ color: 0x2f6b45, roughness: 0.9, flatShading: true });
+    const roundMat = new THREE.MeshStandardMaterial({ color: 0x3f8a5a, roughness: 0.88, flatShading: true });
+    const slenderMat = new THREE.MeshStandardMaterial({ color: 0x2a5a45, roughness: 0.92, flatShading: true });
+
+    interface TreeInfo { x:number;y:number;z:number;s:number;phase:number;type:number }
+    const trees: TreeInfo[] = [];
     for (const isle of islands) {
       const count = Math.max(2, Math.round(isle.radius * 0.55));
       for (let i = 0; i < count; i++) {
@@ -137,28 +157,53 @@ export class Props {
         const x = isle.x + Math.cos(a) * rr;
         const z = isle.z + Math.sin(a) * rr;
         if (isExcluded(x, z, exclusions, 0.6)) continue;
-        treePositions.push({ x, y: isle.y, z, s: randRange(rng, 0.85, 1.35), phase: rng() * Math.PI * 2 });
+        trees.push({ x, y: isle.y, z, s: randRange(rng, 0.85, 1.35), phase: rng() * Math.PI * 2, type: Math.floor(rng() * 3) });
       }
     }
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, Math.max(1, treePositions.length));
-    const foliage = new THREE.InstancedMesh(foliageGeo, foliageMat, Math.max(1, treePositions.length));
+    const pineTrees = trees.filter((t) => t.type === 0);
+    const roundTrees = trees.filter((t) => t.type === 1);
+    const slenderTrees = trees.filter((t) => t.type === 2);
+
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, Math.max(1, trees.length));
+    const pineMesh = new THREE.InstancedMesh(pineGeo, pineMat, Math.max(1, pineTrees.length));
+    const roundMesh = new THREE.InstancedMesh(roundGeo, roundMat, Math.max(1, roundTrees.length));
+    const slenderMesh = new THREE.InstancedMesh(slenderGeo, slenderMat, Math.max(1, slenderTrees.length));
     trunks.frustumCulled = false;
-    foliage.frustumCulled = false;
-    treePositions.forEach((t, i) => {
+    pineMesh.frustumCulled = false;
+    roundMesh.frustumCulled = false;
+    slenderMesh.frustumCulled = false;
+
+    trees.forEach((t, i) => {
       this.dummy.position.set(t.x, t.y, t.z);
       this.dummy.rotation.set(0, t.phase, 0);
       this.dummy.scale.set(t.s, t.s, t.s);
       this.dummy.updateMatrix();
       trunks.setMatrixAt(i, this.dummy.matrix);
-      foliage.setMatrixAt(i, this.dummy.matrix);
     });
-    trunks.count = treePositions.length;
-    foliage.count = treePositions.length;
+    const placeFoliage = (mesh: THREE.InstancedMesh, list: TreeInfo[], offsetY: number): void => {
+      list.forEach((t, i) => {
+        this.dummy.position.set(t.x, t.y + offsetY, t.z);
+        this.dummy.rotation.set(0, t.phase, 0);
+        this.dummy.scale.set(t.s, t.s, t.s);
+        this.dummy.updateMatrix();
+        mesh.setMatrixAt(i, this.dummy.matrix);
+      });
+      mesh.count = list.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+    placeFoliage(pineMesh, pineTrees, 0);
+    placeFoliage(roundMesh, roundTrees, 0);
+    placeFoliage(slenderMesh, slenderTrees, 0);
+
+    trunks.count = trees.length;
     trunks.instanceMatrix.needsUpdate = true;
-    foliage.instanceMatrix.needsUpdate = true;
-    scene.add(trunks, foliage);
-    this.treeData = treePositions;
-    this.foliage = foliage;
+    scene.add(trunks, pineMesh, roundMesh, slenderMesh);
+    this.foliage = pineMesh;
+    this.roundFoliage = roundMesh;
+    this.slenderFoliage = slenderMesh;
+    this.pineTrees = pineTrees;
+    this.roundTrees = roundTrees;
+    this.slenderTrees = slenderTrees;
 
     // -------------------------------------------------------- Mushrooms ---
     const stemGeo = new THREE.CylinderGeometry(0.035, 0.06, 1, 5);
@@ -443,7 +488,7 @@ export class Props {
       depthWrite: false,
       fog: false,
     });
-    const waterGeo = new THREE.PlaneGeometry(260, 260, 48, 48);
+    const waterGeo = new THREE.PlaneGeometry(260, 260, 32, 32);
     waterGeo.rotateX(-Math.PI / 2);
     this.water = new THREE.Mesh(waterGeo, this.waterMat);
     this.water.position.set(0, -16, 0);
@@ -510,18 +555,21 @@ export class Props {
       });
       tufts.instanceMatrix.needsUpdate = true;
     }
-    // Wind sway on tree foliage.
-    if (this.foliage) {
-      const foliage = this.foliage;
-      this.treeData.forEach((t, i) => {
-        this.dummy.position.set(t.x, t.y + 0.9, t.z);
-        this.dummy.rotation.set(Math.sin(time*1.2 + t.phase)*0.06, t.phase, Math.cos(time*1.0 + t.phase)*0.05);
+    // Wind sway on tree foliage (all silhouettes).
+    const swayFoliage = (mesh: THREE.InstancedMesh | undefined, list: Array<{ x:number;y:number;z:number;s:number;phase:number }>, offsetY: number): void => {
+      if (!mesh) return;
+      list.forEach((t, i) => {
+        this.dummy.position.set(t.x, t.y + offsetY, t.z);
+        this.dummy.rotation.set(Math.sin(time * 1.2 + t.phase) * 0.06, t.phase, Math.cos(time * 1.0 + t.phase) * 0.05);
         this.dummy.scale.set(t.s, t.s, t.s);
         this.dummy.updateMatrix();
-        foliage.setMatrixAt(i, this.dummy.matrix);
+        mesh.setMatrixAt(i, this.dummy.matrix);
       });
-      foliage.instanceMatrix.needsUpdate = true;
-    }
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+    swayFoliage(this.foliage, this.pineTrees, 0);
+    swayFoliage(this.roundFoliage, this.roundTrees, 0);
+    swayFoliage(this.slenderFoliage, this.slenderTrees, 0);
     // Resonance crystals glow and chime as the wanderer passes.
     for (const c of this.clusters) {
       c.cooldown -= dt;

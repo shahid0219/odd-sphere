@@ -637,6 +637,11 @@ export class Game {
       this.setPrompt({ key: 'E', label: interactable.label, action: 'interact' });
       return;
     }
+    const nearEcho = this.echoes.nearUnread(this.player.pos);
+    if (nearEcho) {
+      this.setPrompt({ key: 'E', label: 'Listen to the whisper', action: 'interact' });
+      return;
+    }
     if (this.risingWay.nearBell(this.player.pos) && !this.risingWay.bellRung) {
       this.setPrompt({ key: 'E', label: 'Ring the bell', action: 'interact' });
       return;
@@ -655,6 +660,7 @@ export class Game {
   private tryInteract(): void {
     if (this.state !== 'playing') return;
     if (this.exploration.tryInteract(this.player.pos)) return;
+    if (this.echoes.tryRead(this.player.pos)) return;
     if (this.risingWay.nearBell(this.player.pos)) {
       this.risingWay.ring();
     }
@@ -701,7 +707,9 @@ export class Game {
               ? 'Tap Jump'
               : 'Space to jump'
             : topic === 'echo'
-              ? 'Walk into the light'
+              ? this.isTouch
+                ? 'Tap Interact to listen'
+                : 'Press E to listen'
               : topic === 'flip'
                 ? this.isTouch
                   ? 'Tap Flip to invert gravity'

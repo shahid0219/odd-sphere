@@ -101,7 +101,183 @@ function buildIslandMesh(def: IslandDef, seed: number): THREE.Mesh {
   geo.computeBoundingSphere();
 
   const mesh = new THREE.Mesh(geo, rockMaterial);
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
   return mesh;
+}
+
+/**
+ * Hand-placed Threshold set pieces: a grand entrance archway, a ruined
+ * courtyard wall, a central obelisk monument and a hidden side alcove.
+ * These give the starting island a clear focal point and exploration routes.
+ */
+function buildThresholdFeatures(group: THREE.Group): void {
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x7a7886, roughness: 0.88, metalness: 0.06, flatShading: true });
+  const darkStone = new THREE.MeshStandardMaterial({ color: 0x3a3858, roughness: 0.95, metalness: 0.04, flatShading: true });
+  const warmStone = new THREE.MeshStandardMaterial({ color: 0x8a6f5a, roughness: 0.9, metalness: 0.03, flatShading: true });
+  const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 1.6, 1.9), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const accentMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.75, 0.4), transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+
+  // --- Grand entrance archway (south, where the player spawns) ---
+  const pillarGeo = new THREE.CylinderGeometry(0.5, 0.72, 4.6, 8, 1, false);
+  for (const side of [-1, 1]) {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.95, 0.35, 8), stoneMat);
+    base.position.set(side * 1.6, 0.175, 4.6);
+    base.castShadow = true; base.receiveShadow = true;
+    group.add(base);
+    const pillar = new THREE.Mesh(pillarGeo, stoneMat);
+    pillar.position.set(side * 1.6, 2.3, 4.6);
+    pillar.castShadow = true; pillar.receiveShadow = true;
+    group.add(pillar);
+    const groove = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 6, 16), darkStone);
+    groove.position.set(side * 1.6, 1.1, 4.6);
+    groove.rotation.x = Math.PI / 2;
+    group.add(groove);
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.75, 1.05), stoneMat);
+  lintel.position.set(0, 4.95, 4.6);
+  lintel.rotation.z = 0.04;
+  lintel.castShadow = true; lintel.receiveShadow = true;
+  group.add(lintel);
+  const keystone = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), glowMat);
+  keystone.position.set(0, 5.0, 5.15);
+  group.add(keystone);
+  // rubble at the feet
+  for (let i = 0; i < 4; i++) {
+    const r = new THREE.Mesh(new THREE.BoxGeometry(0.4 + Math.random() * 0.5, 0.25 + Math.random() * 0.2, 0.35 + Math.random() * 0.3), darkStone);
+    r.position.set((Math.random() - 0.5) * 3.6, 0.12, 4.6 + (Math.random() - 0.5) * 1.2);
+    r.rotation.y = Math.random() * Math.PI;
+    r.castShadow = true;
+    group.add(r);
+  }
+
+  // --- Ruined courtyard walls (broken stacked blocks) ---
+  const wallSegments = [
+    { x: -5.2, z: -1.4, rot: 0.35 },
+    { x: 4.9, z: -2.0, rot: -0.4 },
+    { x: -2.0, z: -6.2, rot: 1.1 },
+    { x: 3.2, z: -6.0, rot: -0.9 },
+  ];
+  for (const w of wallSegments) {
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.9, 0.35), darkStone);
+    b1.position.set(w.x, 0.45, w.z);
+    b1.rotation.y = w.rot;
+    b1.castShadow = true; b1.receiveShadow = true;
+    group.add(b1);
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.7, 0.35), darkStone);
+    b2.position.set(w.x + Math.sin(w.rot) * 1.1, 1.25, w.z + Math.cos(w.rot) * 1.1);
+    b2.rotation.y = w.rot + 0.25;
+    b2.rotation.z = 0.15;
+    b2.castShadow = true;
+    group.add(b2);
+    for (let i = 0; i < 2; i++) {
+      const c = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.4, 0.3), darkStone);
+      c.position.set(w.x + (Math.random() - 0.5) * 2.2, 1.75 + Math.random() * 0.2, w.z + (Math.random() - 0.5) * 0.8);
+      c.rotation.y = w.rot + Math.random();
+      c.castShadow = true;
+      group.add(c);
+    }
+  }
+
+  // --- Central obelisk monument (focal point) ---
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.45, 0.55, 8), stoneMat);
+  base.position.set(0, 0.275, -1.2);
+  base.castShadow = true; base.receiveShadow = true;
+  group.add(base);
+  const plat = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.08, 6, 32), darkStone);
+  plat.rotation.x = Math.PI / 2;
+  plat.position.set(0, 0.56, -1.2);
+  group.add(plat);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.52, 5.4, 6), stoneMat);
+  shaft.position.set(0, 3.0, -1.2);
+  shaft.castShadow = true;
+  group.add(shaft);
+  for (let i = 0; i < 3; i++) {
+    const g = new THREE.Mesh(new THREE.TorusGeometry(0.46 - i * 0.03, 0.04, 6, 16), darkStone);
+    g.rotation.x = Math.PI / 2;
+    g.position.set(0, 1.2 + i * 1.5, -1.2);
+    group.add(g);
+  }
+  const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), glowMat);
+  cap.position.set(0, 5.85, -1.2);
+  group.add(cap);
+  const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 1.3, 1.7), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.04, 6, 48), ringMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(0, 0.6, -1.2);
+  group.add(ring);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 1.4, 6), stoneMat);
+    p.position.set(Math.cos(a) * 1.05, 0.7, -1.2 + Math.sin(a) * 1.05);
+    p.castShadow = true;
+    group.add(p);
+  }
+
+  // --- Hidden side alcove (west, behind a wall) ---
+  const alcoveWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.6, 3.4), darkStone);
+  alcoveWall.position.set(-7.2, 1.3, 0.6);
+  alcoveWall.castShadow = true; alcoveWall.receiveShadow = true;
+  group.add(alcoveWall);
+  const archL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.4, 0.3), darkStone);
+  archL.position.set(-6.4, 1.2, -0.9);
+  group.add(archL);
+  const archR = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.4, 0.3), darkStone);
+  archR.position.set(-6.4, 1.2, 2.1);
+  group.add(archR);
+  const archTop = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 3.3), darkStone);
+  archTop.position.set(-6.4, 2.4, 0.6);
+  group.add(archTop);
+  const alcoveFloor = new THREE.Mesh(new THREE.CircleGeometry(1.7, 24), new THREE.MeshStandardMaterial({ color: 0x2a4a3a, roughness: 0.9, flatShading: true }));
+  alcoveFloor.rotation.x = -Math.PI / 2;
+  alcoveFloor.position.set(-6.0, 0.04, 0.6);
+  alcoveFloor.receiveShadow = true;
+  group.add(alcoveFloor);
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 0.75, 8), stoneMat);
+  pedestal.position.set(-6.0, 0.375, 0.6);
+  pedestal.castShadow = true;
+  group.add(pedestal);
+  const pedestalGlow = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), glowMat);
+  pedestalGlow.position.set(-6.0, 1.0, 0.6);
+  group.add(pedestalGlow);
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), accentMat);
+  crystal.position.set(-5.4, 0.8, 1.2);
+  group.add(crystal);
+
+  // --- Local accent lights ---
+  const monumentLight = new THREE.PointLight(0x6ef3ff, 12, 13, 2);
+  monumentLight.position.set(0, 4.2, -1.2);
+  group.add(monumentLight);
+  const alcoveLight = new THREE.PointLight(0xb08cff, 7, 8, 2);
+  alcoveLight.position.set(-6.0, 1.6, 0.6);
+  group.add(alcoveLight);
+
+  // --- Stepping stones path from archway to monument ---
+  const stoneGeo = new THREE.CylinderGeometry(0.5, 0.58, 0.24, 7);
+  const stoneMat2 = new THREE.MeshStandardMaterial({ color: 0x6a6878, roughness: 0.9, flatShading: true });
+  for (let i = 0; i < 6; i++) {
+    const s = new THREE.Mesh(stoneGeo, stoneMat2);
+    const t = i / 5;
+    const x = THREE.MathUtils.lerp(0, -0.8, t) + (Math.random() - 0.5) * 0.25;
+    const z = THREE.MathUtils.lerp(3.4, -0.6, t) + (Math.random() - 0.5) * 0.25;
+    s.position.set(x, 0.12, z);
+    s.rotation.y = t * 0.9 + Math.random() * 0.4;
+    s.scale.set(0.9 + Math.random() * 0.25, 1, 0.9 + Math.random() * 0.25);
+    s.castShadow = true; s.receiveShadow = true;
+    group.add(s);
+  }
+
+  // a few boulders around archway and monument
+  const boulderMat = warmStone;
+  for (let i = 0; i < 5; i++) {
+    const b = new THREE.Mesh(new THREE.DodecahedronGeometry(0.35 + Math.random() * 0.35, 0), boulderMat);
+    const a = Math.random() * Math.PI * 2;
+    const r = 2.5 + Math.random() * 4;
+    b.position.set(Math.cos(a) * r, 0.2, Math.sin(a) * r);
+    b.rotation.set(Math.random(), Math.random(), Math.random());
+    b.castShadow = true;
+    group.add(b);
+  }
 }
 
 /**
@@ -178,6 +354,9 @@ export function buildIslands(scene: THREE.Scene, defs: IslandDef[]): IslandVisua
       group.add(halo);
       undersideHaloMat = halo.material as THREE.SpriteMaterial;
     }
+
+    // Threshold: the benchmark island gets a hand-placed set piece composition.
+    if (def.id === 'threshold') buildThresholdFeatures(group);
 
     scene.add(group);
     result.push({ def, group, undersideRingMat, undersideHaloMat });

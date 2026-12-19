@@ -358,6 +358,9 @@ button {
   position: absolute;
   left: 50%;
   bottom: calc(30px + env(safe-area-inset-bottom));
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
@@ -415,7 +418,7 @@ kbd {
 .keys {
   position: absolute;
   left: 50%;
-  bottom: calc(30px + env(safe-area-inset-bottom));
+  bottom: calc(74px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   display: flex;
   gap: 22px;
@@ -497,6 +500,9 @@ kbd {
   position: absolute;
   left: 50%;
   top: calc(62px + env(safe-area-inset-top));
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   transform: translateX(-50%);
   padding: 6px 14px;
   border-radius: 999px;
@@ -856,6 +862,9 @@ body.is-touch .whisper {
   position: absolute;
   left: 50%;
   bottom: calc(74px + env(safe-area-inset-bottom));
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   transform: translateX(-50%);
   padding: 8px 16px;
   border-radius: 999px;
@@ -874,7 +883,10 @@ body.is-touch .whisper {
 .notice {
   position: absolute;
   left: 50%;
-  top: calc(62px + env(safe-area-inset-top));
+  top: calc(18px + env(safe-area-inset-top));
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   transform: translateX(-50%);
   padding: 7px 16px;
   border-radius: 999px;
