@@ -151,7 +151,7 @@ export const LANTERNS: LanternDef[] = [
 /** Whisper motes: tiny discoveries that speak one line when touched. */
 export const ECHOES: EchoDef[] = [
   { id: 'threshold', x: -4.6, y: 1.35, z: 3.3, text: 'The sky forgot which way is down.' },
-  { id: 'watcher', x: -4.8, y: 7.55, z: 2.0, text: 'You looked up, and the sky looked back.' },
+  { id: 'watcher', x: -4.8, y: 4.0, z: 2.0, text: 'You looked up, and the sky looked back.' },
   { id: 'shard', x: -15.6, y: 2.05, z: 5.0, text: 'What falls here rises there.' },
   { id: 'ember', x: 12.1, y: 2.55, z: -9.5, text: 'The stones remember being a bridge.' },
   { id: 'garden', x: -7.6, y: 3.75, z: -28.4, text: 'Someone built a door, and hid its key in the stars.' },

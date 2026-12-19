@@ -6,7 +6,6 @@ import {
   EXCLUSIONS,
   ISLANDS,
   LANTERNS,
-  MOTES,
   PORTAL,
   SKYWELL,
   START,
@@ -25,7 +24,6 @@ import { Particles } from '../world/Particles';
 import { Player } from '../player/Player';
 import { PlayerModel } from '../player/PlayerModel';
 import { CameraRig } from '../player/CameraRig';
-import { FragmentSystem } from '../gameplay/Fragments';
 import { Portal, type PortalStatus } from '../gameplay/Portal';
 import { Checkpoints } from '../gameplay/Checkpoints';
 import { Echoes } from '../gameplay/Echoes';
@@ -102,7 +100,6 @@ export class Game {
   private props!: Props;
   private particles!: Particles;
   private portal!: Portal;
-  private motes!: FragmentSystem;
   private echoes!: Echoes;
   private lanterns!: Checkpoints;
   private risingWay!: RisingWay;
@@ -117,15 +114,6 @@ export class Game {
   private touch!: TouchControls;
   private blob!: THREE.Mesh;
   private blobMat!: THREE.MeshBasicMaterial;
-  private guideGroup!: THREE.Group;
-  private guideBeam!: THREE.Mesh;
-  private guideArrow!: THREE.Mesh;
-  private guideMat!: THREE.MeshBasicMaterial;
-  private guideTarget = new THREE.Vector3();
-  private guideVisible = false;
-  private journalOpen = false;
-  private currentQuest = '';
-
 
   private isTouch = false;
   private clock = new THREE.Clock(false);
@@ -180,7 +168,6 @@ export class Game {
     this.particles = new Particles(this.scene);
     this.props = new Props(this.scene, ISLANDS, EXCLUSIONS, this.audio);
     this.portal = new Portal(this.scene, this.physics, this.events, this.audio);
-    this.motes = new FragmentSystem(this.scene, MOTES, this.events, this.particles, this.audio);
     this.echoes = new Echoes(this.scene, ECHOES, this.events);
     this.lanterns = new Checkpoints(this.scene, this.events, this.audio, LANTERNS, this.save.lanterns);
     this.risingWay = new RisingWay(this.scene, this.physics, this.events, this.audio, this.save.bridgeOpen);
@@ -206,24 +193,6 @@ export class Game {
     this.blob.renderOrder = 1;
     this.scene.add(this.blob);
 
-    // Guide marker: a vertical beam + floating arrow pointing at the next objective.
-    this.guideMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.6, 1.6, 2.2),
-      transparent: true,
-      opacity: 0.75,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false,
-    });
-    this.guideBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 18, 12, 1, true), this.guideMat);
-    this.guideBeam.renderOrder = 2;
-    this.guideArrow = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.85, 16), this.guideMat);
-    this.guideArrow.renderOrder = 2;
-    this.guideGroup = new THREE.Group();
-    this.guideGroup.add(this.guideBeam, this.guideArrow);
-    this.guideGroup.visible = false;
-    this.scene.add(this.guideGroup);
-
     onProgress(0.84, 'Tuning the resonance');
     this.input = new Input(this.canvas);
     this.input.enabled = false;
@@ -242,8 +211,6 @@ export class Game {
       if (this.state === 'title' && (kind === 'pointer' || code !== 'Tab')) this.enter();
     };
     this.app.addEventListener('pointerdown', this.onAppPointerDown);
-    document.getElementById('btn-journal-close')?.addEventListener('click', () => this.toggleJournal());
-
     this.resize();
     window.addEventListener('resize', this.resize);
     window.addEventListener('orientationchange', this.resize);
@@ -264,11 +231,11 @@ export class Game {
 
   /** Applies saved progress (motes, lanterns, echoes, bridge) to the fresh world. */
   private restoreRun(): void {
-    this.motes.restore(this.save.motes);
     this.echoes.restore(this.save.echoes);
-    this.portal.setProgress(this.motes.collectedCount);
-    this.sky.setProgress(this.motes.collectedCount);
-    if (this.motes.collectedCount === this.motes.total) this.portal.awaken(true);
+    const restoredEchoes = this.echoes.readIds.length;
+    this.portal.setProgress(restoredEchoes);
+    this.sky.setProgress(restoredEchoes);
+    if (restoredEchoes === this.echoes.total) this.portal.awaken(true);
 
     // A saved run resumes at its latest lantern; a fresh run wakes at START.
     const savedLantern = this.save.lastLantern ? this.lanterns.get(this.save.lastLantern) : null;
@@ -282,15 +249,6 @@ export class Game {
   }
 
   private wireEvents(): void {
-    this.events.on('mote:collected', ({ id, count }) => {
-      this.save.saveMote(id);
-      this.portal.setProgress(count);
-      this.sky.setProgress(count);
-      this.sky.pulse();
-      this.cameraRig.shake(0.06);
-      if (count === this.motes.total) this.portal.awaken();
-    });
-
     this.events.on('lantern:lit', ({ id }) => {
       this.save.saveLantern(id);
       const def = this.lanterns.get(id);
@@ -300,6 +258,11 @@ export class Game {
     this.events.on('echo:read', ({ id }) => {
       this.save.saveEcho(id);
       this.audio.whisper();
+      const count = this.echoes.readCount;
+      this.portal.setProgress(count);
+      this.sky.setProgress(count);
+      this.sky.pulse();
+      if (count === this.echoes.total) this.portal.awaken();
     });
 
     this.events.on('bridge:rising', () => this.save.saveBridgeOpen());
@@ -370,7 +333,6 @@ export class Game {
     this.state = 'playing';
     this.screens.hideTitle();
     this.events.emit('hud:visible', { visible: true });
-    this.hud.setMotes(this.motes.collectedCount, this.motes.total);
     this.hud.setGravity(false);
     this.touch.setActive(this.isTouch);
     this.cameraRig.setMode('follow');
@@ -400,8 +362,8 @@ export class Game {
     this.save.saveCompleted();
     this.finalStats = {
       time: this.playTime,
-      motes: this.motes.collectedCount,
-      total: this.motes.total,
+      motes: 0,
+      total: 0,
       flips: this.player.flipCount,
     };
     this.endingTimer = 2.1;
@@ -416,7 +378,6 @@ export class Game {
     this.queueFlip = false;
     this.screens.hideComplete();
     this.events.emit('hud:visible', { visible: true });
-    this.hud.setMotes(this.motes.collectedCount, this.motes.total);
     this.touch.setActive(this.isTouch);
     this.cameraRig.setMode('follow');
     this.cameraRig.snap();
@@ -428,7 +389,6 @@ export class Game {
     if (this.state !== 'complete' && this.state !== 'ending') return;
     this.audio.uiClick();
     this.save.clear();
-    this.motes.reset();
     this.echoes.reset();
     this.lanterns.reset();
     this.risingWay.reset();
@@ -438,7 +398,6 @@ export class Game {
     this.cameraRig.resetView(START.yaw, START.pitch);
     this.cameraRig.setMode('follow');
     this.cameraRig.snap();
-    this.hud.setMotes(0, this.motes.total);
     this.hud.resetForNewRun();
     this.touch.setActive(this.isTouch);
     this.playTime = 0;
@@ -484,137 +443,6 @@ export class Game {
     this.events.emit('prompt:changed', next);
   }
 
-  private updateQuest(): void {
-    if (this.state !== 'playing') {
-      this.guideGroup.visible = false;
-      this.currentQuest = '';
-      return;
-    }
-    const count = this.motes.collectedCount;
-    const total = this.motes.total;
-    // Determine the next recommended objective.
-    let label = '';
-    let target: { x: number; y: number; z: number } | null = null;
-
-    if (count === 0) {
-      const m = MOTES[0];
-      label = 'Collect the first light on Threshold';
-      target = { x: m.x, y: m.y, z: m.z };
-    } else if (count < 2) {
-      const m = MOTES[1];
-      label = 'Reach the Shard of the Deep';
-      target = { x: m.x, y: m.y, z: m.z };
-    } else if (count < 3) {
-      const m = MOTES[2];
-      label = 'Look beneath the Watcher';
-      target = { x: m.x, y: m.y, z: m.z };
-    } else if (count < 4) {
-      const m = MOTES[3];
-      label = 'Cross to Ember Shelf';
-      target = { x: m.x, y: m.y, z: m.z };
-    } else if (!this.risingWay.bellRung) {
-      label = 'Ring the resonance bell';
-      target = { x: BELL.x, y: BELL.y + 1.2, z: BELL.z };
-    } else if (!this.risingWay.open) {
-      label = 'Raise the Rising Way';
-      target = { x: BELL.x, y: BELL.y + 1.2, z: BELL.z };
-    } else if (count < 5) {
-      const m = MOTES[4];
-      label = 'Walk the stones to the Garden';
-      target = { x: m.x, y: m.y, z: m.z };
-    } else if (count < 6) {
-      const m = MOTES[5];
-      label = 'Find the far lobe of the Garden';
-      target = { x: m.x, y: m.y, z: m.z };
-    } else if (this.player.pos.y < 11 && this.player.pos.z > -26) {
-      label = 'Ride the Skywell upward';
-      target = { x: SKYWELL.x, y: SKYWELL.y + 1, z: SKYWELL.z };
-    } else if (count < 7) {
-      const m = MOTES[6];
-      label = 'Collect the underside light of the Veil';
-      target = { x: m.x, y: m.y, z: m.z };
-    } else if (count < total) {
-      const m = MOTES[7];
-      label = 'Wake the ancient door';
-      target = { x: m.x, y: m.y, z: m.z };
-    } else {
-      label = 'Enter the awakened door';
-      target = { x: PORTAL.x, y: PORTAL.y + 1, z: PORTAL.z };
-    }
-
-    this.currentQuest = label;
-    const questEl = document.getElementById('quest');
-    const questLabelEl = questEl?.querySelector('.quest-label');
-    if (questLabelEl) questLabelEl.textContent = label;
-    if (questEl) questEl.classList.toggle('hidden', !label);
-
-    if (target) {
-      this.guideTarget.set(target.x, target.y, target.z);
-      this.guideGroup.visible = true;
-      this.guideVisible = true;
-    } else {
-      this.guideGroup.visible = false;
-      this.guideVisible = false;
-    }
-  }
-
-  private updateGuideMarker(time: number): void {
-    if (!this.guideVisible) {
-      this.guideGroup.visible = false;
-      return;
-    }
-    const t = time;
-    const bob = Math.sin(t * 2.4) * 0.35;
-    // Beam from ground up to sky.
-    this.guideBeam.position.set(this.guideTarget.x, this.guideTarget.y + 9, this.guideTarget.z);
-    this.guideBeam.scale.set(1, 1, 1);
-    this.guideArrow.position.set(this.guideTarget.x, this.guideTarget.y + 18 + bob, this.guideTarget.z);
-    this.guideArrow.rotation.y = t * 1.6;
-    this.guideMat.opacity = 0.55 + 0.25 * Math.sin(t * 3.1);
-    this.guideGroup.visible = true;
-  }
-
-  private toggleJournal(): void {
-    this.journalOpen = !this.journalOpen;
-    const el = document.getElementById('journal');
-    if (!el) return;
-    if (this.journalOpen) {
-      this.renderJournal();
-      el.classList.remove('hidden');
-      this.input.exitPointerLock();
-    } else {
-      el.classList.add('hidden');
-      if (this.state === 'playing' && !this.isTouch) this.input.requestPointerLock();
-    }
-  }
-
-  private renderJournal(): void {
-    const questEl = document.getElementById('journal-quest');
-    if (questEl) questEl.textContent = this.currentQuest || '—';
-    const motesEl = document.getElementById('journal-motes');
-    if (motesEl) {
-      motesEl.textContent = `Lights recovered: ${this.motes.collectedCount} / ${this.motes.total}`;
-    }
-    const echoesEl = document.getElementById('journal-echoes');
-    if (echoesEl) {
-      echoesEl.innerHTML = '';
-      const ids = this.echoes.readIds;
-      if (ids.length === 0) {
-        const li = document.createElement('li');
-        li.textContent = 'No memories yet. Touch the whisper motes scattered across the isles.';
-        echoesEl.appendChild(li);
-      } else {
-        for (const id of ids) {
-          const def = ECHOES.find((e) => e.id === id);
-          if (!def) continue;
-          const li = document.createElement('li');
-          li.textContent = def.text;
-          echoesEl.appendChild(li);
-        }
-      }
-    }
-  }
-
   private updatePrompts(portalStatus: PortalStatus): void {
     if (this.state !== 'playing') {
       this.setPrompt(null);
@@ -625,10 +453,9 @@ export class Game {
       return;
     }
     if (portalStatus === 'near' && !this.portal.active) {
-      const rem = this.motes.remaining;
       this.setPrompt({
         key: '',
-        label: `The door sleeps · ${rem} light${rem === 1 ? '' : 's'} remain`,
+        label: 'The door sleeps',
         action: 'info',
       });
       return;
@@ -665,7 +492,6 @@ export class Game {
   private frame = (): void => {
     this.raf = requestAnimationFrame(this.frame);
     const dt = Math.min(0.05, this.clock.getDelta());
-    if (this.input.wasPressed('KeyJ')) this.toggleJournal();
     if (dt > 0) this.fps = this.fps * 0.94 + (1 / dt) * 0.06;
     this.elapsed += dt;
     const time = this.elapsed;
@@ -736,7 +562,6 @@ export class Game {
       } else {
         this.footstepTimer = 0.12;
       }
-      this.motes.update(dt, time, this.player.pos);
       portalStatus = this.portal.update(dt, time, this.player.pos);
       this.lanterns.update(dt, time, this.player.pos, this.player.grounded, this.player.inverted);
       this.echoes.update(dt, time, this.player.pos);
@@ -744,20 +569,15 @@ export class Game {
       this.props.update(dt, time, this.player.pos);
       this.audio.update(dt, this.player.inverted, portalStatus === 'near' ? 1 : 0, this.player.lifting ? 1 : 0);
       this.updateBlob(dt);
-      this.updateQuest();
       void updraft;
     } else {
       this.player.updateVisual(dt);
-      this.motes.update(dt, time, null);
       portalStatus = this.portal.update(dt, time, null);
       this.lanterns.update(dt, time, null, false, false);
       this.echoes.update(dt, time, null);
       this.props.update(dt, time, this.player.pos);
       this.updatePrompts(portalStatus);
       this.blob.visible = false;
-      this.guideGroup.visible = false;
-      const qe = document.getElementById('quest');
-      if (qe) qe.classList.add('hidden');
       if (this.state === 'ending') {
         this.endingTimer -= dt;
         if (this.endingTimer <= 0) {
@@ -784,7 +604,6 @@ export class Game {
     const speed01 = clamp((Math.hypot(this.player.vel.x, this.player.vel.z) - 7.8) / 2.0, 0, 1);
     this.cameraRig.update(dt, time, this.player, this.player.collider, speed01);
     this.sky.update(dt, time, this.camera.position);
-    this.updateGuideMarker(time);
 
     const showLookHint =
       this.state === 'playing' && !this.isTouch && this.input.canLockPointer && !this.input.isPointerLocked;
@@ -804,9 +623,9 @@ export class Game {
     return {
       state: this.state,
       time: this.playTime,
-      motes: this.motes.collectedIds,
-      motesCount: this.motes.collectedCount,
-      motesTotal: this.motes.total,
+      motes: [],
+      motesCount: 0,
+      motesTotal: 0,
       lanterns: this.lanterns.activeIds,
       lantern: this.player.respawnName,
       bridgeOpen: this.risingWay.open,
@@ -865,7 +684,7 @@ export class Game {
   }
 
   debugCollectAll(): void {
-    this.motes.collectAll();
+    // Compatibility no-op: motes are no longer part of progression.
   }
 
   debugRespawn(): void {

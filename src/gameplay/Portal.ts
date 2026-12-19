@@ -166,7 +166,7 @@ export class Portal {
 
     // --- Glyphs (one per mote) ---------------------------------------------
     const glyphGeo = new THREE.OctahedronGeometry(0.14, 0);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 6; i++) {
       const mat = new THREE.MeshStandardMaterial({
         color: 0x14122c,
         emissive: 0x6ef3ff,
@@ -178,7 +178,7 @@ export class Portal {
       const mesh = new THREE.Mesh(glyphGeo, mat);
       mesh.scale.set(1, 2.2, 1);
       this.glyphPivot.add(mesh);
-      this.glyphs.push({ mesh, mat, baseAngle: (i / 8) * TAU, lit: false });
+      this.glyphs.push({ mesh, mat, baseAngle: (i / 6) * TAU, lit: false });
     }
     this.glyphPivot.position.y = PORTAL.ringCenterY;
     this.glyphPivot.position.z = 0.02;

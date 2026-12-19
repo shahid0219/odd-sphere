@@ -256,7 +256,7 @@ export class Sky {
     this.group.position.copy(cameraPos);
     this.dayTime = (this.dayTime + dt / this.dayLength) % 1;
     this.pulseAmount = Math.max(0, this.pulseAmount - dt * 0.55);
-    const p = this.progress / 8;
+    const p = this.progress / 6;
     this.skyMat.uniforms.uTime.value = time;
     this.planetMat.uniforms.uTime.value = time;
     (this.planetMat.uniforms.uGlow.value as number) = 0.55 + p * 0.9 + this.pulseAmount * 0.8;

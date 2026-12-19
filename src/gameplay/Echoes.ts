@@ -65,6 +65,14 @@ export class Echoes {
     return this.items.filter((item) => item.read).map((item) => item.def.id);
   }
 
+  get total(): number {
+    return this.items.length;
+  }
+
+  get readCount(): number {
+    return this.items.filter((item) => item.read).length;
+  }
+
   update(dt: number, time: number, playerPos: THREE.Vector3 | null): void {
     for (const item of this.items) {
       const t = time * 1.3 + item.phase;

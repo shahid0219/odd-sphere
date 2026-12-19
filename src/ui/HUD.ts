@@ -15,7 +15,6 @@ function must<T extends HTMLElement>(selector: string): T {
  */
 export class HUD {
   private root = must('#hud');
-  private motesEl = must('#motes');
   private gravityEl = must('#gravity');
   private soundBtn = must<HTMLButtonElement>('#btn-sound');
   private whisperEl = must('#whisper');
@@ -25,7 +24,6 @@ export class HUD {
   private lookHint = must('#look-hint');
   private keysEl = must('#keys');
 
-  private pips: HTMLElement[] = [];
   private whisperTimer = 0;
   private keysTimer = 0;
   private keysShownFor = 0;
@@ -60,15 +58,6 @@ export class HUD {
       }
     });
 
-    this.events.on('mote:collected', ({ count }) => {
-      this.setMotes(count);
-      const pip = this.pips[count - 1];
-      if (pip) {
-        pip.classList.add('lit');
-        gsap.killTweensOf(pip);
-        gsap.fromTo(pip, { scale: 2.4, rotate: 45 }, { scale: 1, rotate: 45, duration: 0.65, ease: 'elastic.out(1, 0.45)' });
-      }
-    });
 
     this.events.on('gravity:changed', ({ inverted }) => this.setGravity(inverted, true));
 
@@ -77,18 +66,8 @@ export class HUD {
     this.events.on('echo:show', ({ text }) => this.showWhisper(text));
   }
 
-  setMotes(count: number, total?: number): void {
-    if (total !== undefined && this.pips.length !== total) {
-      this.motesEl.innerHTML = '';
-      this.pips = [];
-      for (let i = 0; i < total; i++) {
-        const pip = document.createElement('span');
-        pip.className = 'mote';
-        this.motesEl.appendChild(pip);
-        this.pips.push(pip);
-      }
-    }
-    this.pips.forEach((pip, i) => pip.classList.toggle('lit', i < count));
+  setMotes(_count: number, _total?: number): void {
+    // Motes are no longer part of progression.
   }
 
   setGravity(inverted: boolean, animate = false): void {
