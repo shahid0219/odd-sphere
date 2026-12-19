@@ -1,17 +1,19 @@
 export interface SaveData {
-  version: 2;
+  version: 3;
   motes: number[];
   lanterns: string[];
   echoes: string[];
   bridgeOpen: boolean;
   lastLantern: string | null;
   completed: boolean;
+  tutorials: string[];
+  visitedIslands: string[];
 }
 
-const STORAGE_KEY = 'oddsphere.save.v2';
+const STORAGE_KEY = 'oddsphere.save.v3';
 
 function emptyData(): SaveData {
-  return { version: 2, motes: [], lanterns: [], echoes: [], bridgeOpen: false, lastLantern: null, completed: false };
+  return { version: 3, motes: [], lanterns: [], echoes: [], bridgeOpen: false, lastLantern: null, completed: false, tutorials: [], visitedIslands: [] };
 }
 
 function stringList(value: unknown): string[] {
@@ -19,34 +21,67 @@ function stringList(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string');
 }
 
+/** Migrates the v2 save (if present) into the v3 shape. */
+function loadRaw(): SaveData {
+  // Try v3 first.
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SaveData> | null;
+      if (parsed && parsed.version === 3) {
+        return {
+          version: 3,
+          motes: Array.isArray(parsed.motes) ? parsed.motes.filter((n): n is number => typeof n === 'number') : [],
+          lanterns: stringList(parsed.lanterns),
+          echoes: stringList(parsed.echoes),
+          bridgeOpen: parsed.bridgeOpen === true,
+          lastLantern: typeof parsed.lastLantern === 'string' ? parsed.lastLantern : null,
+          completed: parsed.completed === true,
+          tutorials: stringList(parsed.tutorials),
+          visitedIslands: stringList(parsed.visitedIslands),
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  // Fall back to v2.
+  try {
+    const raw = window.localStorage.getItem('oddsphere.save.v2');
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<{ version: number; motes: number[]; lanterns: string[]; echoes: string[]; bridgeOpen: boolean; lastLantern: string | null; completed: boolean }> | null;
+      if (parsed && parsed.version === 2) {
+        return {
+          version: 3,
+          motes: Array.isArray(parsed.motes) ? parsed.motes.filter((n): n is number => typeof n === 'number') : [],
+          lanterns: stringList(parsed.lanterns),
+          echoes: stringList(parsed.echoes),
+          bridgeOpen: parsed.bridgeOpen === true,
+          lastLantern: typeof parsed.lastLantern === 'string' ? parsed.lastLantern : null,
+          completed: parsed.completed === true,
+          tutorials: [],
+          visitedIslands: [],
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return emptyData();
+}
+
 /**
  * Small localStorage wrapper for progress: collected motes, lit lanterns,
- * echoes, the raised bridge and the last lantern. All failures (private mode,
- * quota, blocked storage) are ignored so the game still runs without saving.
+ * echoes, the raised bridge, completion, tutorial progress and visited islands.
+ * All failures (private mode, quota, blocked storage) are ignored.
  */
 export class SaveStore {
   private data: SaveData = emptyData();
   private available = true;
 
   constructor() {
-    this.load();
-  }
-
-  private load(): void {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Partial<SaveData> | null;
-      if (!parsed || parsed.version !== 2) return;
-      this.data = {
-        version: 2,
-        motes: Array.isArray(parsed.motes) ? parsed.motes.filter((n): n is number => typeof n === 'number') : [],
-        lanterns: stringList(parsed.lanterns),
-        echoes: stringList(parsed.echoes),
-        bridgeOpen: parsed.bridgeOpen === true,
-        lastLantern: typeof parsed.lastLantern === 'string' ? parsed.lastLantern : null,
-        completed: parsed.completed === true,
-      };
+      this.data = loadRaw();
     } catch {
       this.available = false;
     }
@@ -86,7 +121,35 @@ export class SaveStore {
   }
 
   get hasProgress(): boolean {
-    return this.data.motes.length > 0 || this.data.lanterns.length > 0 || this.data.bridgeOpen || this.data.completed;
+    return this.data.echoes.length > 0 || this.data.lanterns.length > 0 || this.data.bridgeOpen || this.data.completed || this.data.tutorials.length > 0;
+  }
+
+  get tutorials(): readonly string[] {
+    return this.data.tutorials;
+  }
+
+  get visitedIslands(): readonly string[] {
+    return this.data.visitedIslands;
+  }
+
+  isLearned(topic: string): boolean {
+    return this.data.tutorials.includes(topic);
+  }
+
+  learn(topic: string): void {
+    if (this.data.tutorials.includes(topic)) return;
+    this.data.tutorials.push(topic);
+    this.flush();
+  }
+
+  isIslandVisited(id: string): boolean {
+    return this.data.visitedIslands.includes(id);
+  }
+
+  markIslandVisited(id: string): void {
+    if (this.data.visitedIslands.includes(id)) return;
+    this.data.visitedIslands.push(id);
+    this.flush();
   }
 
   saveMote(id: number): void {
@@ -124,6 +187,7 @@ export class SaveStore {
     if (!this.available) return;
     try {
       window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem('oddsphere.save.v2');
     } catch {
       // ignore
     }

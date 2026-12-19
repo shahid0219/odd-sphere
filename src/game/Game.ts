@@ -126,6 +126,16 @@ export class Game {
   private lastMoveDir = new THREE.Vector3();
   private footstepTimer = 0;
   private lookHintShown = false;
+  private movedOnce = false;
+  private lookedOnce = false;
+  private jumpedOnce = false;
+  private flippedOnce = false;
+  private skywellUsed = false;
+  private bridgeCrossed = false;
+  private nearUnreadEcho = false;
+  private nearWatcher = false;
+  private nearSkywell = false;
+  private nearBridge = false;
   private fps = 60;
   private queueJump = false;
   private queueFlip = false;
@@ -226,7 +236,7 @@ export class Game {
     this.raf = requestAnimationFrame(this.frame);
     onProgress(1, 'Ready');
     this.screens.hideLoading();
-    this.screens.showTitle(this.isTouch ? 'Tap to wake' : this.save.hasProgress ? 'Click to continue' : 'Click to wake');
+    this.screens.showTitle(this.isTouch ? 'Tap to enter' : this.save.hasProgress ? 'Click to continue' : 'Click to enter world');
   }
 
   /** Applies saved progress (motes, lanterns, echoes, bridge) to the fresh world. */
@@ -246,6 +256,12 @@ export class Game {
     } else {
       this.player.setRespawnPoint(START.x, START.y, START.z, 'Threshold');
     }
+    this.movedOnce = this.save.isLearned('move');
+    this.lookedOnce = this.save.isLearned('look');
+    this.jumpedOnce = this.save.isLearned('jump');
+    this.flippedOnce = this.save.isLearned('flip');
+    this.skywellUsed = this.save.isLearned('skywell');
+    this.bridgeCrossed = this.save.isLearned('bridge');
   }
 
   private wireEvents(): void {
@@ -253,6 +269,8 @@ export class Game {
       this.save.saveLantern(id);
       const def = this.lanterns.get(id);
       if (def) this.player.setRespawnPoint(def.x, def.y + STAND_HEIGHT, def.z, def.name);
+      this.hud.showNotice(this.save.isLearned('checkpoint') ? 'Checkpoint saved' : 'Checkpoint saved — you will respawn here');
+      this.save.learn('checkpoint');
     });
 
     this.events.on('echo:read', ({ id }) => {
@@ -262,10 +280,18 @@ export class Game {
       this.portal.setProgress(count);
       this.sky.setProgress(count);
       this.sky.pulse();
-      if (count === this.echoes.total) this.portal.awaken();
+      if (count === 1 && !this.save.isLearned('echo')) this.save.learn('echo');
+      if (count === this.echoes.total) {
+        this.portal.awaken();
+        this.hud.showNotice('All memories returned. The door wakes.', 4200);
+        this.save.learn('portal');
+      }
     });
 
-    this.events.on('bridge:rising', () => this.save.saveBridgeOpen());
+    this.events.on('bridge:rising', () => {
+      this.save.saveBridgeOpen();
+      this.hud.showNotice('The way rises', 2600);
+    });
 
     this.events.on('portal:awakened', () => {
       this.cameraRig.shake(0.14);
@@ -288,6 +314,7 @@ export class Game {
       this.cameraRig.snap();
       this.cameraRig.shake(0.06);
       this.screens.flash();
+      this.hud.showNotice('Returned to last light', 2000);
     });
 
     window.addEventListener('keydown', (e) => {
@@ -343,6 +370,13 @@ export class Game {
     this.queueJump = false;
     this.queueFlip = false;
     this.hud.showKeysOnce();
+    this.movedOnce = this.save.isLearned('move');
+    this.lookedOnce = this.save.isLearned('look');
+    this.jumpedOnce = this.save.isLearned('jump');
+    this.flippedOnce = this.save.isLearned('flip');
+    this.skywellUsed = this.save.isLearned('skywell');
+    this.bridgeCrossed = this.save.isLearned('bridge');
+    this.updateGuide();
     this.events.emit('game:started', {});
   }
 
@@ -405,6 +439,12 @@ export class Game {
     this.queueJump = false;
     this.queueFlip = false;
     this.endingTimer = 0;
+    this.movedOnce = false;
+    this.lookedOnce = false;
+    this.jumpedOnce = false;
+    this.flippedOnce = false;
+    this.skywellUsed = false;
+    this.bridgeCrossed = false;
     this.setPrompt(null);
     this.state = 'playing';
     this.screens.hideComplete();
@@ -470,6 +510,58 @@ export class Game {
     }
   }
 
+  private currentIslandAt(pos: THREE.Vector3): (typeof ISLANDS)[number] | null {
+    for (const def of ISLANDS) {
+      if (Math.hypot(pos.x - def.x, pos.z - def.z) <= def.radius * 0.92 && Math.abs(pos.y - (def.y + STAND_HEIGHT)) < 2.2) {
+        return def;
+      }
+    }
+    return null;
+  }
+
+  private updateGuide(): void {
+    if (this.state !== 'playing') {
+      this.hud.hideGuide();
+      return;
+    }
+    let topic: string | null = null;
+    if (!this.save.isLearned('move') && !this.movedOnce) topic = 'move';
+    else if (!this.save.isLearned('look') && !this.lookedOnce) topic = 'look';
+    else if (!this.save.isLearned('jump') && !this.jumpedOnce && this.movedOnce) topic = 'jump';
+    else if (!this.save.isLearned('echo') && this.nearUnreadEcho && this.echoes.readCount === 0) topic = 'echo';
+    else if (!this.save.isLearned('flip') && !this.flippedOnce && this.nearWatcher) topic = 'flip';
+    else if (!this.save.isLearned('skywell') && !this.skywellUsed && this.nearSkywell) topic = 'skywell';
+    else if (this.risingWay.open && !this.save.isLearned('bridge') && !this.bridgeCrossed && this.nearBridge) topic = 'bridge';
+
+    if (!topic) {
+      this.hud.hideGuide();
+      return;
+    }
+    const text =
+      topic === 'move'
+        ? this.isTouch
+          ? 'Drag to move'
+          : 'WASD to move'
+        : topic === 'look'
+          ? this.isTouch
+            ? 'Drag to look'
+            : 'Move mouse to look'
+          : topic === 'jump'
+            ? this.isTouch
+              ? 'Tap Jump'
+              : 'Space to jump'
+            : topic === 'echo'
+              ? 'Walk into the light'
+              : topic === 'flip'
+                ? this.isTouch
+                  ? 'Tap Flip to invert gravity'
+                  : 'Q to invert gravity'
+                : topic === 'skywell'
+                  ? 'Step into the light to rise'
+                  : 'Cross the stones';
+    this.hud.showGuide(text);
+  }
+
   private updateBlob(dt: number): void {
     const dirY = this.player.inverted ? 1 : -1;
     this.tmpVec.set(0, dirY, 0);
@@ -498,6 +590,10 @@ export class Game {
 
     const look = this.input.consumeLook();
     if (this.state === 'playing') this.cameraRig.look(look.x, look.y, this.input.lastLookWasTouch);
+    if (this.state === 'playing' && (look.x !== 0 || look.y !== 0) && !this.lookedOnce) {
+      this.lookedOnce = true;
+      this.save.learn('look');
+    }
 
     let portalStatus: PortalStatus = 'idle';
 
@@ -506,8 +602,20 @@ export class Game {
       this.accumulator += dt;
 
       // Latch one-shot presses so they survive frames with no physics step.
-      if (this.input.wasPressed('Space')) this.queueJump = true;
-      if (this.input.wasPressed('KeyQ') || this.input.wasPressed('KeyF')) this.queueFlip = true;
+      if (this.input.wasPressed('Space')) {
+        this.queueJump = true;
+        if (!this.jumpedOnce) {
+          this.jumpedOnce = true;
+          this.save.learn('jump');
+        }
+      }
+      if (this.input.wasPressed('KeyQ') || this.input.wasPressed('KeyF')) {
+        this.queueFlip = true;
+        if (!this.flippedOnce) {
+          this.flippedOnce = true;
+          this.save.learn('flip');
+        }
+      }
       if (this.input.wasPressed('KeyE')) this.tryInteract();
       const jumpHeld = this.input.isDown('Space');
 
@@ -526,6 +634,10 @@ export class Game {
       }
       if (mlen > 0.05) this.lastMoveDir.set(mx, 0, mz).normalize();
       else this.lastMoveDir.set(0, 0, 0);
+      if (!this.movedOnce && mlen > 0.1) {
+        this.movedOnce = true;
+        this.save.learn('move');
+      }
       const sprint = this.input.isSprinting();
       const updraft = this.skywell.liftFor(this.player.pos, this.player.inverted);
 
@@ -565,7 +677,29 @@ export class Game {
       portalStatus = this.portal.update(dt, time, this.player.pos);
       this.lanterns.update(dt, time, this.player.pos, this.player.grounded, this.player.inverted);
       this.echoes.update(dt, time, this.player.pos);
+      if (this.player.lifting && !this.save.isLearned('skywell')) {
+        this.skywellUsed = true;
+        this.save.learn('skywell');
+      }
+      this.skywellUsed = this.skywellUsed || this.player.lifting;
+      if (this.risingWay.open && !this.bridgeCrossed) {
+        const garden = ISLANDS.find((i) => i.id === 'garden')!;
+        if (Math.hypot(this.player.pos.x - garden.x, this.player.pos.z - garden.z) < garden.radius + 2 && this.player.grounded) {
+          this.bridgeCrossed = true;
+          this.save.learn('bridge');
+        }
+      }
+      this.nearUnreadEcho = ECHOES.some((def) => !this.echoes.readIds.includes(def.id) && Math.hypot(this.player.pos.x - def.x, this.player.pos.z - def.z) < 3.6 && Math.abs(this.player.pos.y - def.y) < 2.2);
+      this.nearWatcher = Math.hypot(this.player.pos.x + 4.8, this.player.pos.z - 2.0) < 14 && Math.abs(this.player.pos.y - 6.2) < 9;
+      this.nearSkywell = Math.hypot(this.player.pos.x - SKYWELL.x, this.player.pos.z - SKYWELL.z) < 5.2 && Math.abs(this.player.pos.y - SKYWELL.y) < 6;
+      this.nearBridge = this.risingWay.open && Math.hypot(this.player.pos.x - 7.2, this.player.pos.z + 17.0) < 13;
+      const isle = this.currentIslandAt(this.player.pos);
+      if (isle && this.player.grounded && !this.save.isIslandVisited(isle.id)) {
+        this.save.markIslandVisited(isle.id);
+        this.hud.showNotice(isle.name, 2200);
+      }
       this.updatePrompts(portalStatus);
+      this.updateGuide();
       this.props.update(dt, time, this.player.pos);
       this.audio.update(dt, this.player.inverted, portalStatus === 'near' ? 1 : 0, this.player.lifting ? 1 : 0);
       this.updateBlob(dt);

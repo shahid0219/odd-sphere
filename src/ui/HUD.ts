@@ -23,6 +23,9 @@ export class HUD {
   private promptLabel = must('#prompt-label');
   private lookHint = must('#look-hint');
   private keysEl = must('#keys');
+  private guideEl = must('#guide');
+  private noticeEl = must('#notice');
+  private noticeTimer = 0;
 
   private whisperTimer = 0;
   private keysTimer = 0;
@@ -55,6 +58,8 @@ export class HUD {
         this.hideWhisper();
         this.setPrompt(null);
         this.setLookHint(false);
+        this.hideGuide();
+        this.hideNotice();
       }
     });
 
@@ -156,7 +161,41 @@ export class HUD {
   resetForNewRun(): void {
     this.setGravity(false);
     this.hideWhisper();
+    this.hideGuide();
+    this.hideNotice();
     this.setPrompt(null);
+  }
+
+  /** Shows a short contextual guide line that disappears once learned. */
+  showGuide(text: string): void {
+    if (this.guideEl.textContent === text && !this.guideEl.classList.contains('hidden')) return;
+    this.guideEl.textContent = text;
+    this.guideEl.classList.remove('hidden');
+    gsap.killTweensOf(this.guideEl);
+    gsap.fromTo(this.guideEl, { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' });
+  }
+
+  hideGuide(): void {
+    if (this.guideEl.classList.contains('hidden')) return;
+    gsap.killTweensOf(this.guideEl);
+    gsap.to(this.guideEl, { opacity: 0, duration: 0.3, ease: 'power2.in', onComplete: () => this.guideEl.classList.add('hidden') });
+  }
+
+  /** Brief system notice (checkpoint, respawn, island name, mechanic tip). */
+  showNotice(text: string, duration = 2400): void {
+    window.clearTimeout(this.noticeTimer);
+    this.noticeEl.textContent = text;
+    this.noticeEl.classList.remove('hidden');
+    gsap.killTweensOf(this.noticeEl);
+    gsap.fromTo(this.noticeEl, { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' });
+    this.noticeTimer = window.setTimeout(() => this.hideNotice(), duration);
+  }
+
+  hideNotice(): void {
+    window.clearTimeout(this.noticeTimer);
+    if (this.noticeEl.classList.contains('hidden')) return;
+    gsap.killTweensOf(this.noticeEl);
+    gsap.to(this.noticeEl, { opacity: 0, duration: 0.4, ease: 'power2.in', onComplete: () => this.noticeEl.classList.add('hidden') });
   }
 
   private toggleSound(): void {
