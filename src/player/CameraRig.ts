@@ -25,6 +25,8 @@ export class CameraRig {
   private target = new THREE.Vector3();
   private desired = new THREE.Vector3();
   private dir = new THREE.Vector3();
+  private upProbe = new THREE.Vector3(0, 1, 0);
+  private smoothTargetY: number | null = null;
   private focus = new THREE.Vector3(TITLE_FOCUS.x, TITLE_FOCUS.y, TITLE_FOCUS.z);
   private endFocus = new THREE.Vector3();
   private endAngle = 0;
@@ -50,6 +52,7 @@ export class CameraRig {
   setMode(mode: CameraMode): void {
     if (this.mode === mode) return;
     if (mode === 'follow' && this.mode === 'title') this.enterBlend = 1.15;
+    if (mode === 'follow') this.smoothTargetY = null;
     this.mode = mode;
     if (mode === 'ending') {
       this.endAngle = Math.atan2(this.camera.position.x - this.endFocus.x, this.camera.position.z - this.endFocus.z);
@@ -91,8 +94,8 @@ export class CameraRig {
   private computeTitle(time: number, out: THREE.Vector3): void {
     const portrait = this.aspect < 0.85;
     const angle = 0.66 + Math.sin(time * 0.065) * 0.16;
-    const radius = portrait ? 29 : 24.5;
-    const height = (portrait ? 8.6 : 7.6) + Math.sin(time * 0.11) * 1.1;
+    const radius = portrait ? 29 : 25.5;
+    const height = (portrait ? 9.4 : 8.8) + Math.sin(time * 0.11) * 1.1;
     out.set(
       TITLE_FOCUS.x + Math.sin(angle) * radius,
       TITLE_FOCUS.y + height - 3.4,
@@ -144,7 +147,27 @@ export class CameraRig {
     // A little look-ahead along the direction of travel.
     const leadX = clamp(player.vel.x * 0.05, -0.45, 0.45);
     const leadZ = clamp(player.vel.z * 0.05, -0.45, 0.45);
-    this.target.set(player.pos.x + leadX, player.pos.y + CAMERA.height * cosRoll + 0.12, player.pos.z + leadZ);
+    let targetY = player.pos.y + CAMERA.height * cosRoll + 0.12;
+    let ceilingY: number | null = null;
+    // Enclosed rooms and the low Resonance Span: lower the look target to
+    // chest height and keep the camera a little below the ceiling.
+    if (this.physicsRef && !player.inverted) {
+      const ceiling = this.physicsRef.raycast(player.pos, this.upProbe, CAMERA.height + 1.0, collider);
+      if (ceiling) {
+        ceilingY = player.pos.y + ceiling.toi;
+        targetY = player.pos.y + 0.52;
+      }
+    }
+    if (this.smoothTargetY === null || this.snapNext) this.smoothTargetY = targetY;
+    else this.smoothTargetY = damp(this.smoothTargetY, targetY, 9, dt);
+    // A gentle over-the-shoulder offset indoors keeps the wanderer from
+    // hiding the shrine, switch or reward directly ahead.
+    const shoulder = ceilingY !== null ? 0.42 : 0;
+    this.target.set(
+      player.pos.x + leadX + Math.cos(this.yaw) * shoulder,
+      this.smoothTargetY,
+      player.pos.z + leadZ - Math.sin(this.yaw) * shoulder,
+    );
 
     const horiz = Math.cos(pitch) * CAMERA.distance;
     const vert = Math.sin(pitch) * CAMERA.distance * cosRoll;
@@ -152,14 +175,18 @@ export class CameraRig {
     const fullDist = this.dir.length();
     this.dir.divideScalar(fullDist || 1);
 
-    // Pull the camera in when an island blocks the view.
-    let dist = fullDist;
+    // Pull the camera in when solid architecture blocks the view. The camera
+    // may come close to the wanderer, but it must never pass through a wall.
+    let dist = ceilingY !== null ? Math.min(fullDist, 2.15) : fullDist;
     const hit = this.physicsRef ? this.physicsRef.raycast(this.target, this.dir, fullDist, collider) : null;
-    if (hit) dist = Math.max(1.3, hit.toi - 0.45);
+    if (hit) dist = Math.max(0.12, Math.min(dist, hit.toi - 0.3));
 
     this.desired.copy(this.target).addScaledVector(this.dir, dist);
+    if (ceilingY !== null) this.desired.y = Math.min(this.desired.y, ceilingY - 0.36);
     if (this.snapNext) {
       this.snapNext = false;
+      this.smoothTargetY = targetY;
+      this.target.y = targetY;
       this.pos.copy(this.desired);
     }
     const lambda = hit ? 22 : this.enterBlend > 0 ? 3.6 : CAMERA.followLambda;

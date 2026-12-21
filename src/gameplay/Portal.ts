@@ -59,8 +59,8 @@ const HALO_DORMANT = new THREE.Color(0.45, 0.3, 1.2);
 const HALO_ACTIVE = new THREE.Color(0.16, 0.6, 0.8);
 
 /**
- * The ancient door on The Veil. Eight glyphs around the ring light up as
- * motes are recovered. When all eight are lit the door opens and stepping
+ * The ancient door on The Veil. Six glyphs around the ring light up as
+ * voices are carried. When all six are lit the door opens and stepping
  * through the ring ends the journey.
  */
 export class Portal {
@@ -227,7 +227,7 @@ export class Portal {
     });
   }
 
-  /** Called when the eighth mote is recovered. Silent restores a saved run. */
+  /** Called when all six voices are carried. Silent restores a saved run. */
   awaken(silent = false): void {
     if (this.active) return;
     this.active = true;

@@ -21,7 +21,11 @@ import { Sky } from '../world/Sky';
 import { buildIslands, type IslandVisual } from '../world/Islands';
 import { Props } from '../world/Props';
 import { Particles } from '../world/Particles';
+import { Landmarks } from '../world/Landmarks';
+import { Tallow } from '../world/Tallow';
 import { Exploration } from '../gameplay/Exploration';
+import { Inscriptions } from '../gameplay/Inscriptions';
+import { ECHO_VOICES, INSCRIPTIONS, KEEPSAKES, STORY, TALLOW } from '../story/Story';
 import { Fauna } from '../world/Fauna';
 import { Player } from '../player/Player';
 import { PlayerModel } from '../player/PlayerModel';
@@ -32,7 +36,7 @@ import { Echoes } from '../gameplay/Echoes';
 import { RisingWay } from '../gameplay/RisingWay';
 import { Skywell } from '../gameplay/Skywell';
 import { HUD } from '../ui/HUD';
-import { Screens } from '../ui/Screens';
+import { Screens, type Journal } from '../ui/Screens';
 import { TouchControls } from '../ui/TouchControls';
 import { getShadowTexture } from '../utils/textures';
 import { clamp, damp } from '../utils/math';
@@ -66,6 +70,17 @@ export interface GameSnapshot {
     lifting: boolean;
   };
   camera: { x: number; y: number; z: number; yaw: number; pitch: number; mode: string; fov: number };
+  progression: {
+    relics: string[];
+    switches: string[];
+    secrets: string[];
+    platforms: string[];
+    abilities: string[];
+    secretFound: boolean;
+    dashReady: boolean;
+    dashCooldown: number;
+    inResonanceSpan: boolean;
+  };
   quality: QualityTier;
   fps: number;
   dpr: number;
@@ -101,6 +116,9 @@ export class Game {
   private islands: IslandVisual[] = [];
   private props!: Props;
   private particles!: Particles;
+  private landmarks!: Landmarks;
+  private tallow!: Tallow;
+  private inscriptions!: Inscriptions;
   private exploration!: Exploration;
   private fauna!: Fauna;
   private portal!: Portal;
@@ -143,9 +161,13 @@ export class Game {
   private fps = 60;
   private queueJump = false;
   private queueFlip = false;
+  private queueDash = false;
   private endingTimer = 0;
-  private finalStats = { time: 0, motes: 0, total: 0, flips: 0, relics: 0, relicTotal: 0 };
+  private finalStats = { time: 0, motes: 0, total: 0, flips: 0, relics: 0, relicTotal: 0, secretsFound: 0 };
   private recovering = false;
+  private said = new Set<string>();
+  private runToken = 0;
+  private introPending = true;
   private tmpVec = new THREE.Vector3();
 
   constructor(
@@ -173,14 +195,16 @@ export class Game {
     onProgress(0.2, 'Waking the islands');
     this.save = new SaveStore();
     this.physics = await Physics.create();
-    this.islands = buildIslands(this.scene, ISLANDS);
+    this.islands = buildIslands(this.scene, ISLANDS, this.physics);
     for (const def of ISLANDS) {
       this.physics.addFixedCylinder(def.x, def.y - def.depth / 2, def.z, def.depth / 2, def.radius * 0.96);
     }
+    this.landmarks = new Landmarks(this.scene, ISLANDS, this.physics);
 
-    onProgress(0.42, 'Scattering the light');
+    onProgress(0.42, 'Gathering the light');
     this.particles = new Particles(this.scene);
-    this.props = new Props(this.scene, ISLANDS, EXCLUSIONS, this.audio);
+    this.props = new Props(this.scene, ISLANDS, EXCLUSIONS, this.audio, this.physics);
+    this.inscriptions = new Inscriptions(this.scene, this.physics, this.save);
     this.exploration = new Exploration(this.scene, this.physics, ISLANDS, this.save, this.events, this.audio);
     this.fauna = new Fauna(this.scene, ISLANDS);
     this.portal = new Portal(this.scene, this.physics, this.events, this.audio);
@@ -192,6 +216,7 @@ export class Game {
     onProgress(0.66, 'Finding the wanderer');
     this.player = new Player(this.physics, this.events, this.audio);
     this.playerModel = new PlayerModel(this.scene);
+    this.tallow = new Tallow(this.scene);
     this.cameraRig = new CameraRig(this.camera);
     this.cameraRig.physicsRef = this.physics;
 
@@ -214,8 +239,11 @@ export class Game {
     this.input.enabled = false;
     this.isTouch = detectTouch();
     document.body.classList.toggle('is-touch', this.isTouch);
+    const loadNote = document.getElementById('loading-note');
+    if (loadNote) loadNote.textContent = this.isTouch ? STORY.loadingNoteTouch : STORY.loadingNote;
     this.screens = new Screens({
       onContinue: () => this.enter(),
+      onResume: () => this.resume(),
       onRestart: () => this.restart(),
       onNewGame: () => this.beginNewGame(),
       onRestartCheckpoint: () => this.restartCheckpoint(),
@@ -236,6 +264,7 @@ export class Game {
     this.input.onGesture = (kind, code) => {
       if (this.state === 'title' && (kind === 'pointer' || code !== 'Tab')) this.enter();
     };
+    document.getElementById('btn-pause')?.addEventListener('click', () => this.pause());
     this.app.addEventListener('pointerdown', this.onAppPointerDown);
     window.addEventListener('keydown', this.onGlobalKeyDown);
     this.resize();
@@ -253,7 +282,59 @@ export class Game {
     this.raf = requestAnimationFrame(this.frame);
     onProgress(1, 'Ready');
     this.screens.hideLoading();
-    this.screens.showTitle(this.isTouch ? 'Tap to enter' : this.save.hasProgress ? 'Click to continue' : 'Click to enter world');
+    this.showTitleScreen();
+  }
+
+  private showTitleScreen(): void {
+    const hint = this.isTouch ? 'Tap to enter' : this.save.hasProgress ? 'Click to continue' : 'Click to enter world';
+    this.screens.showTitle(hint, this.save.hasProgress);
+  }
+
+  /** Says a line once per run as Tallow, never talking over another voice. */
+  private say(key: string, text: string, delay = 0, speaker = TALLOW.name): void {
+    if (this.said.has(key)) return;
+    const token = this.runToken;
+    let tries = 0;
+    const attempt = (wait: number): void => {
+      window.setTimeout(() => {
+        if (token !== this.runToken || this.state !== 'playing') return;
+        if (this.hud.whisperVisible && tries < 14) {
+          tries++;
+          attempt(900);
+          return;
+        }
+        this.said.add(key);
+        this.hud.showWhisper(text, 5400, speaker);
+      }, wait);
+    };
+    attempt(delay);
+  }
+
+  /** What the wanderer carries, shown in the pause page and the ending. */
+  private buildJournal(): Journal {
+    const voices = this.echoes.readIds
+      .map((id) => ECHO_VOICES[id])
+      .filter((v): v is { speaker: string; text: string } => Boolean(v))
+      .map((v) => ({ speaker: v.speaker, text: v.text }));
+    const stones = INSCRIPTIONS.filter((i) => this.save.secrets.includes(`inscription:${i.id}`)).map((i) => ({ title: i.title, line: i.text }));
+    const keepsakes = ISLANDS.filter((i) => this.save.relics.includes(`relic:${i.id}`)).map((i) => KEEPSAKES[i.id]?.text ?? i.name);
+    return {
+      voices,
+      stones,
+      keepsakes,
+      echoCount: voices.length,
+      echoTotal: this.echoes.total,
+      stoneCount: stones.length,
+      stoneTotal: INSCRIPTIONS.length,
+      keepsakeCount: keepsakes.length,
+      keepsakeTotal: this.exploration.relicTotal,
+    };
+  }
+
+  /** Reads a stone: shows its title as the speaker and its words as the line. */
+  private showInscription(title: string, text: string): void {
+    this.audio.lore();
+    this.hud.showWhisper(text, 8600, title);
   }
 
   /** Applies saved progress (motes, lanterns, echoes, bridge) to the fresh world. */
@@ -273,6 +354,10 @@ export class Game {
     } else {
       this.player.setRespawnPoint(START.x, START.y, START.z, 'Threshold');
     }
+    this.player.dashUnlocked = this.save.abilities.includes('dash');
+    this.touch.setDashAvailable(this.save.abilities.includes('dash'));
+    this.touch.setDashCooldown(0);
+    this.hud.setDashState(this.player.dashUnlocked, this.player.dashCooldownRatio, this.player.dashReady);
     this.movedOnce = this.save.isLearned('move');
     this.lookedOnce = this.save.isLearned('look');
     this.jumpedOnce = this.save.isLearned('jump');
@@ -286,7 +371,8 @@ export class Game {
       this.save.saveLantern(id);
       const def = this.lanterns.get(id);
       if (def) this.player.setRespawnPoint(def.x, def.y + STAND_HEIGHT, def.z, def.name);
-      this.hud.showNotice(this.save.isLearned('checkpoint') ? 'Checkpoint saved' : 'Checkpoint saved — you will respawn here');
+      const first = !this.save.isLearned('checkpoint');
+      this.hud.showNotice(first ? 'Lantern lit — this is where you wake' : 'Lantern lit', first ? 3200 : 2000, 1);
       this.save.learn('checkpoint');
     });
 
@@ -300,14 +386,19 @@ export class Game {
       if (count === 1 && !this.save.isLearned('echo')) this.save.learn('echo');
       if (count === this.echoes.total) {
         this.portal.awaken();
-        this.hud.showNotice('All memories returned. The door wakes.', 4200);
+        this.hud.showNotice('Six voices carried. The door on the Veil wakes.', 4600, 2);
+        this.say('allVoices', TALLOW.allVoices, 3000);
+        this.tallow.cheer();
         this.save.learn('portal');
       }
     });
 
+    this.events.on('inscription:read', ({ title, text }) => this.showInscription(title, text));
+
     this.events.on('bridge:rising', () => {
       this.save.saveBridgeOpen();
-      this.hud.showNotice('The way rises', 2600);
+      this.hud.showNotice('The way rises', 2600, 1);
+      this.say('bell', TALLOW.bell, 2400);
     });
 
     this.events.on('portal:awakened', () => {
@@ -318,16 +409,59 @@ export class Game {
     this.events.on('portal:entered', () => this.beginEnding());
 
     this.events.on('relic:found', () => {
-      this.hud.showNotice('Discovery found', 2400);
+      this.hud.showNotice('Keepsake found', 2600, 2);
+      this.tallow.cheer();
     });
-    this.events.on('switch:activated', ({ label }) => {
-      this.hud.showNotice(label, 2200);
+    this.events.on('ability:unlocked', () => {
+      this.player.unlockDash();
+      this.save.saveAbility('dash');
+      this.touch.setDashAvailable(true);
+      this.touch.setDashCooldown(0);
+      this.hud.showNotice(this.isTouch ? 'Resonance Dash unlocked — tap Dash' : 'Resonance Dash unlocked — press R', 3600, 2);
+      this.audio.portalAwaken();
+      this.tallow.cheer();
     });
-    this.events.on('secret:opened', () => {
-      this.hud.showNotice('A hidden path opens', 2600);
+    this.events.on('player:dashed', ({ x, z }) => {
+      this.audio.dash();
+      this.lastMoveDir.set(x, 0, z);
+    });
+    this.events.on('gravity:sealed', () => {
+      this.hud.showNotice('The Resonance Span holds gravity still', 2200, 0);
+    });
+    this.events.on('shrine:locked', () => {
+      this.hud.showNotice('The shrine sleeps. Wake the Threshold mechanism first.', 3000, 1);
+    });
+    this.events.on('switch:activated', ({ id, label }) => {
+      if (id === 'switch:threshold:secret') return;
+      if (label === 'The mechanism is dormant') {
+        this.hud.showNotice('The mechanism is asleep', 2600, 1);
+        this.say('dormant', 'It is asleep. Something of Threshold is still missing.', 1400);
+        return;
+      }
+      if (id === 'switch:threshold') {
+        this.hud.showNotice('The Threshold mechanism wakes. The shrine opens.', 3000, 2);
+        this.tallow.cheer();
+        this.say('mechanism', TALLOW.mechanism, 2200);
+        return;
+      }
+      this.hud.showNotice(label, 2200, 0);
+    });
+    this.events.on('secret:opened', ({ id }) => {
+      if (id === 'door:threshold:secret') {
+        this.hud.showNotice('A hidden path opens', 3200, 3);
+        this.tallow.cheer();
+        this.say('hiddenPath', TALLOW.hiddenPath, 1600);
+      }
+    });
+    this.events.on('secret:discovered', ({ name, text, x, y, z }) => {
+      this.hud.showNotice(`${name} wakes`, 3800, 3);
+      this.hud.showWhisper(text, 7000, name);
+      this.audio.discovery();
+      this.particles.burst(new THREE.Vector3(x, y, z), new THREE.Color(1.25, 0.9, 0.55), 28, 2.6);
+      this.sky.pulse();
     });
     this.events.on('platform:raised', () => {
-      this.hud.showNotice('A platform rises', 2200);
+      this.hud.showNotice('A stone lifts from the courtyard floor', 2200, 0);
     });
 
     this.events.on('player:landed', ({ impact }) => {
@@ -344,7 +478,7 @@ export class Game {
       this.cameraRig.snap();
       this.cameraRig.shake(0.06);
       this.screens.flash();
-      this.hud.showNotice('Returned to last light', 2000);
+      this.hud.showNotice('Returned to last light', 2000, 1);
     });
 
     window.addEventListener('keydown', (e) => {
@@ -409,7 +543,12 @@ export class Game {
     this.accumulator = 0;
     this.queueJump = false;
     this.queueFlip = false;
-    this.hud.showKeysOnce();
+    this.queueDash = false;
+    this.tallow.cheer();
+    if (this.introPending) {
+      this.introPending = false;
+      this.say('intro', TALLOW.intro, 1300);
+    }
     this.movedOnce = this.save.isLearned('move');
     this.lookedOnce = this.save.isLearned('look');
     this.jumpedOnce = this.save.isLearned('jump');
@@ -429,7 +568,15 @@ export class Game {
     this.risingWay.reset();
     this.portal.reset();
     this.exploration.reset();
+    this.inscriptions.reset();
+    this.tallow.reset();
     this.player.reset();
+    this.said.clear();
+    this.runToken++;
+    this.introPending = true;
+    this.touch.setDashAvailable(false);
+    this.touch.setDashCooldown(0);
+    this.hud.setDashState(false, 0, false);
     this.sky.setProgress(0);
     this.movedOnce = false;
     this.lookedOnce = false;
@@ -447,7 +594,7 @@ export class Game {
     this.input.enabled = false;
     this.input.exitPointerLock();
     this.touch.setActive(false);
-    this.screens.showPause();
+    this.screens.showPause(this.buildJournal());
   }
 
   private resume(): void {
@@ -480,7 +627,9 @@ export class Game {
     this.screens.hideComplete();
     this.events.emit('hud:visible', { visible: false });
     this.cameraRig.setMode('title');
-    this.screens.showTitle(this.isTouch ? 'Tap to enter' : this.save.hasProgress ? 'Click to continue' : 'Click to enter world');
+    this.runToken++;
+    this.introPending = false;
+    this.showTitleScreen();
   }
 
   private openSettings(): void {
@@ -524,6 +673,7 @@ export class Game {
     this.state = 'ending';
     this.queueJump = false;
     this.queueFlip = false;
+    this.queueDash = false;
     this.audio.complete();
     this.input.exitPointerLock();
     this.setPrompt(null);
@@ -540,6 +690,7 @@ export class Game {
       flips: this.player.flipCount,
       relics: this.exploration.relicCount,
       relicTotal: this.exploration.relicTotal,
+      secretsFound: this.exploration.secretCount,
     };
     this.endingTimer = 2.1;
   }
@@ -552,6 +703,7 @@ export class Game {
     this.state = 'playing';
     this.queueJump = false;
     this.queueFlip = false;
+    this.queueDash = false;
     this.screens.hideComplete();
     this.events.emit('hud:visible', { visible: true });
     this.touch.setActive(this.isTouch);
@@ -571,7 +723,14 @@ export class Game {
     this.risingWay.reset();
     this.portal.reset();
     this.exploration.reset();
+    this.inscriptions.reset();
+    this.tallow.reset();
     this.player.reset();
+    this.said.clear();
+    this.runToken++;
+    this.touch.setDashAvailable(false);
+    this.touch.setDashCooldown(0);
+    this.hud.setDashState(false, 0, false);
     this.sky.setProgress(0);
     this.cameraRig.resetView(START.yaw, START.pitch);
     this.cameraRig.setMode('follow');
@@ -582,6 +741,7 @@ export class Game {
     this.accumulator = 0;
     this.queueJump = false;
     this.queueFlip = false;
+    this.queueDash = false;
     this.endingTimer = 0;
     this.movedOnce = false;
     this.lookedOnce = false;
@@ -597,6 +757,7 @@ export class Game {
     this.events.emit('game:restarted', {});
     if (!this.isTouch) this.input.requestPointerLock();
     this.audio.checkpoint();
+    this.say('intro', TALLOW.intro, 1600);
   }
 
   private handleContextLost(): void {
@@ -637,6 +798,10 @@ export class Game {
       this.setPrompt({ key: 'E', label: interactable.label, action: 'interact' });
       return;
     }
+    if (this.inscriptions.near(this.player.pos)) {
+      this.setPrompt({ key: 'E', label: 'Read the stone', action: 'interact' });
+      return;
+    }
     const nearEcho = this.echoes.nearUnread(this.player.pos);
     if (nearEcho) {
       this.setPrompt({ key: 'E', label: 'Listen to the whisper', action: 'interact' });
@@ -660,6 +825,11 @@ export class Game {
   private tryInteract(): void {
     if (this.state !== 'playing') return;
     if (this.exploration.tryInteract(this.player.pos)) return;
+    const stone = this.inscriptions.tryRead(this.player.pos);
+    if (stone) {
+      this.showInscription(stone.title, stone.text);
+      return;
+    }
     if (this.echoes.tryRead(this.player.pos)) return;
     if (this.risingWay.nearBell(this.player.pos)) {
       this.risingWay.ring();
@@ -676,7 +846,7 @@ export class Game {
   }
 
   private updateGuide(): void {
-    if (this.state !== 'playing') {
+    if (this.state !== 'playing' || this.hud.whisperVisible) {
       this.hud.hideGuide();
       return;
     }
@@ -685,6 +855,8 @@ export class Game {
     else if (!this.save.isLearned('look') && !this.lookedOnce) topic = 'look';
     else if (!this.save.isLearned('jump') && !this.jumpedOnce && this.movedOnce) topic = 'jump';
     else if (!this.save.isLearned('echo') && this.nearUnreadEcho && this.echoes.readCount === 0) topic = 'echo';
+    else if (this.exploration.inResonanceSpan(this.player.pos) && this.player.dashUnlocked) topic = 'span';
+    else if (this.exploration.inResonanceSpan(this.player.pos) && !this.player.dashUnlocked) topic = 'spanLocked';
     else if (!this.save.isLearned('flip') && !this.flippedOnce && this.nearWatcher) topic = 'flip';
     else if (!this.save.isLearned('skywell') && !this.skywellUsed && this.nearSkywell) topic = 'skywell';
     else if (this.risingWay.open && !this.save.isLearned('bridge') && !this.bridgeCrossed && this.nearBridge) topic = 'bridge';
@@ -696,27 +868,33 @@ export class Game {
     const text =
       topic === 'move'
         ? this.isTouch
-          ? 'Drag to move'
-          : 'WASD to move'
+          ? 'Drag the left side to walk'
+          : 'W A S D — walk'
         : topic === 'look'
           ? this.isTouch
-            ? 'Drag to look'
-            : 'Move mouse to look'
+            ? 'Drag the sky to look around'
+            : 'Move the mouse to look around'
           : topic === 'jump'
             ? this.isTouch
               ? 'Tap Jump'
-              : 'Space to jump'
+              : 'Space — jump'
             : topic === 'echo'
               ? this.isTouch
                 ? 'Tap Interact to listen'
-                : 'Press E to listen'
+                : 'E — listen'
               : topic === 'flip'
                 ? this.isTouch
-                  ? 'Tap Flip to invert gravity'
-                  : 'Q to invert gravity'
+                  ? 'Tap Flip to walk the underside'
+                  : 'Q — let the ground fall away'
                 : topic === 'skywell'
-                  ? 'Step into the light to rise'
-                  : 'Cross the stones';
+                  ? 'Step into the light, and rise'
+                  : topic === 'span'
+                    ? this.isTouch
+                      ? 'Tap Dash to cross the gap'
+                      : 'R — dash across the gap'
+                    : topic === 'spanLocked'
+                      ? 'The span holds gravity still'
+                      : 'Cross the stones';
     this.hud.showGuide(text);
   }
 
@@ -769,12 +947,13 @@ export class Game {
       }
       if (this.input.wasPressed('KeyQ') || this.input.wasPressed('KeyF')) {
         this.queueFlip = true;
-        if (!this.flippedOnce) {
+        if (!this.flippedOnce && !this.exploration.inResonanceSpan(this.player.pos)) {
           this.flippedOnce = true;
           this.save.learn('flip');
         }
       }
       if (this.input.wasPressed('KeyE')) this.tryInteract();
+      if (this.input.wasPressed('KeyR')) this.queueDash = true;
       const jumpHeld = this.input.isDown('Space');
 
       const move = this.input.getMove();
@@ -792,6 +971,17 @@ export class Game {
       }
       if (mlen > 0.05) this.lastMoveDir.set(mx, 0, mz).normalize();
       else this.lastMoveDir.set(0, 0, 0);
+      // Dash goes where the player aims. No movement input means camera forward.
+      let dashX = fx;
+      let dashZ = fz;
+      const flen = Math.hypot(dashX, dashZ) || 1;
+      dashX /= flen;
+      dashZ /= flen;
+      if (mlen > 0.05) {
+        const dlen = Math.hypot(mx, mz) || 1;
+        dashX = mx / dlen;
+        dashZ = mz / dlen;
+      }
       if (!this.movedOnce && mlen > 0.1) {
         this.movedOnce = true;
         this.save.learn('move');
@@ -803,17 +993,25 @@ export class Game {
       while (this.accumulator >= this.fixedDt && steps < 4) {
         const stepJump = this.queueJump && steps === 0;
         const stepFlip = this.queueFlip && steps === 0;
+        const stepDash = this.queueDash && steps === 0;
+        const sealGravity = this.exploration.inResonanceSpan(this.player.pos);
         this.player.update(this.fixedDt, {
           moveX: mx,
           moveZ: mz,
           jump: stepJump,
           jumpHeld,
           flip: stepFlip,
+          allowFlip: !sealGravity,
+          allowJump: !sealGravity,
           sprint,
+          dash: stepDash,
+          dashX,
+          dashZ,
           updraft: this.skywell.liftFor(this.player.pos, this.player.inverted),
         });
         if (stepJump) this.queueJump = false;
         if (stepFlip) this.queueFlip = false;
+        if (stepDash) this.queueDash = false;
         this.physics.step(this.fixedDt);
         this.accumulator -= this.fixedDt;
         steps++;
@@ -851,13 +1049,19 @@ export class Game {
       this.nearWatcher = Math.hypot(this.player.pos.x + 4.8, this.player.pos.z - 2.0) < 14 && Math.abs(this.player.pos.y - 6.2) < 9;
       this.nearSkywell = Math.hypot(this.player.pos.x - SKYWELL.x, this.player.pos.z - SKYWELL.z) < 5.2 && Math.abs(this.player.pos.y - SKYWELL.y) < 6;
       this.nearBridge = this.risingWay.open && Math.hypot(this.player.pos.x - 7.2, this.player.pos.z + 17.0) < 13;
+      if (this.exploration.inResonanceSpan(this.player.pos) && !this.player.dashUnlocked) {
+        this.say('span', TALLOW.span, 600);
+      }
       const isle = this.currentIslandAt(this.player.pos);
       if (isle && this.player.grounded && !this.save.isIslandVisited(isle.id)) {
         this.save.markIslandVisited(isle.id);
-        this.hud.showNotice(isle.name, 2200);
+        this.hud.showNotice(`${isle.name} — ${isle.epithet}`, 3000, 1);
+        if (isle.id === 'veil') this.say('veil', TALLOW.veil, 3200);
       }
       this.updatePrompts(portalStatus);
       this.updateGuide();
+      this.hud.setDashState(this.player.dashUnlocked, this.player.dashCooldownRatio, this.player.dashReady);
+      if (this.isTouch) this.touch.setDashCooldown(this.player.dashUnlocked ? this.player.dashCooldownRatio : 0);
       this.exploration.update(dt, time, this.player.pos);
       this.fauna.update(dt, time, this.player.pos);
       this.props.update(dt, time, this.player.pos);
@@ -879,7 +1083,16 @@ export class Game {
         if (this.endingTimer <= 0) {
           this.state = 'complete';
           this.events.emit('game:complete', this.finalStats);
-          this.screens.showComplete(this.finalStats.time, this.finalStats.motes, this.finalStats.total, this.finalStats.flips, this.finalStats.relics, this.finalStats.relicTotal);
+          this.screens.showComplete(
+            this.finalStats.time,
+            this.finalStats.motes,
+            this.finalStats.total,
+            this.finalStats.flips,
+            this.finalStats.relics,
+            this.finalStats.relicTotal,
+            this.finalStats.secretsFound,
+            this.buildJournal(),
+          );
         }
       }
     }
@@ -887,6 +1100,8 @@ export class Game {
     this.risingWay.update(dt, time);
     this.skywell.update(dt, time);
     this.particles.update(dt, time);
+    this.landmarks.update(dt, time, this.player.pos);
+    this.inscriptions.update(time);
     this.playerModel.update(dt, {
       pos: this.player.pos,
       moveDir: this.lastMoveDir,
@@ -895,9 +1110,12 @@ export class Game {
       flipT: this.player.flipT,
       inverted: this.player.inverted,
       time,
+      dashing: this.player.isDashing,
+      dashDir: this.player.dashDir,
     });
 
     const speed01 = clamp((Math.hypot(this.player.vel.x, this.player.vel.z) - 7.8) / 2.0, 0, 1);
+    this.tallow.update(dt, time, this.player.pos, this.player.inverted, Math.hypot(this.player.vel.x, this.player.vel.z));
     this.cameraRig.update(dt, time, this.player, this.player.collider, speed01);
     this.sky.update(dt, time, this.camera.position);
 
@@ -950,6 +1168,17 @@ export class Game {
         pitch: this.cameraRig.pitch,
         mode: this.cameraRig.mode,
         fov: this.camera.fov,
+      },
+      progression: {
+        relics: [...this.save.relics],
+        switches: [...this.save.switches],
+        secrets: [...this.save.secrets],
+        platforms: [...this.save.platforms],
+        abilities: [...this.save.abilities],
+        secretFound: this.exploration.secretFound,
+        dashReady: this.player.dashReady,
+        dashCooldown: this.player.dashCooldownRatio,
+        inResonanceSpan: this.exploration.inResonanceSpan(this.player.pos),
       },
       quality: this.quality,
       fps: Math.round(this.fps),

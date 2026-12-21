@@ -94,9 +94,10 @@ export class Sky {
   readonly group = new THREE.Group();
   readonly sunLight: THREE.DirectionalLight;
   readonly hemiLight: THREE.HemisphereLight;
+  private fillLight: THREE.DirectionalLight;
   private scene?: THREE.Scene;
-  private dayTime = 0.18;
-  private readonly dayLength = 420;
+  private dayTime = 0.17;
+  private readonly dayLength = 720;
   private skyMat: THREE.ShaderMaterial;
   private planetMat: THREE.ShaderMaterial;
   private starsMat: THREE.PointsMaterial;
@@ -117,9 +118,23 @@ export class Sky {
     this.sunLight = new THREE.DirectionalLight(0xffd7b0, 2.0);
     this.sunLight.position.set(-22, 34, 18);
     this.sunLight.target.position.set(0, 4, -8);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 320;
+    this.sunLight.shadow.camera.left = -42;
+    this.sunLight.shadow.camera.right = 42;
+    this.sunLight.shadow.camera.top = 42;
+    this.sunLight.shadow.camera.bottom = -42;
+    this.sunLight.shadow.bias = -0.0005;
+    // A cool counter-light from the far side keeps the flat faces readable.
+    this.fillLight = new THREE.DirectionalLight(0x7fb6e0, 0.5);
+    this.fillLight.position.set(26, 10, -30);
+    this.fillLight.target.position.set(0, 4, 0);
     if (scene) {
       scene.add(this.hemiLight);
       scene.add(this.sunLight, this.sunLight.target);
+      scene.add(this.fillLight, this.fillLight.target);
     }
 
     this.skyMat = new THREE.ShaderMaterial({
@@ -310,21 +325,21 @@ export class Sky {
     }
     this.mountains.rotation.y = time * 0.002;
 
-    // Day / night cycle.
+    // Dusk into deep night and back. Slow, so a session keeps one mood.
     const elev = Math.sin(this.dayTime * Math.PI * 2);
     const dayAmt = (elev + 1) * 0.5;
     const dawnAmt = Math.max(0, 1 - Math.abs(this.dayTime - 0.0) * 6) + Math.max(0, 1 - Math.abs(this.dayTime - 1.0) * 6);
 
-    const nightTop = new THREE.Color('#070b1f');
-    const dayTop = new THREE.Color('#2b6fb0');
-    const dawnTop = new THREE.Color('#4a2a6c');
+    const nightTop = new THREE.Color('#050916');
+    const dayTop = new THREE.Color('#27476e');
+    const dawnTop = new THREE.Color('#3a2c60');
     const top = nightTop.clone().lerp(dayTop, dayAmt).lerp(dawnTop, dawnAmt * 0.45);
-    const nightHor = new THREE.Color('#1b2050');
-    const dayHor = new THREE.Color('#ff9a66');
-    const dawnHor = new THREE.Color('#ff6a4a');
+    const nightHor = new THREE.Color('#191e40');
+    const dayHor = new THREE.Color('#e6a27c');
+    const dawnHor = new THREE.Color('#d97c5e');
     const hor = nightHor.clone().lerp(dayHor, dayAmt).lerp(dawnHor, dawnAmt);
-    const nightBot = new THREE.Color('#050814');
-    const dayBot = new THREE.Color('#1a3254');
+    const nightBot = new THREE.Color('#040711');
+    const dayBot = new THREE.Color('#13243f');
     const bot = nightBot.clone().lerp(dayBot, dayAmt);
     (this.skyMat.uniforms.uTop.value as THREE.Color).copy(top);
     (this.skyMat.uniforms.uHorizon.value as THREE.Color).copy(hor);
@@ -338,19 +353,20 @@ export class Sky {
     const sunDist = 120;
     this.sunLight.position.set(Math.cos(az) * sunDist, elev * sunDist, Math.sin(az) * sunDist);
     this.sunLight.target.position.set(0, 0, 0);
-    const sunColor = elev > 0 ? new THREE.Color('#ffd7b0') : new THREE.Color('#4a6aff');
+    const sunColor = elev > 0 ? new THREE.Color('#ffd2a6') : new THREE.Color('#5a6cff');
     this.sunLight.color.copy(sunColor);
-    this.sunLight.intensity = Math.max(0.05, elev * 1.6 + 0.35);
-    this.hemiLight.intensity = 0.9 + dayAmt * 0.9;
-    this.hemiLight.color.setRGB(0.55 + dayAmt * 0.35, 0.6 + dayAmt * 0.25, 0.9);
-    this.hemiLight.groundColor.setRGB(0.12 + dayAmt * 0.08, 0.1 + dayAmt * 0.06, 0.22);
+    this.sunLight.intensity = Math.max(0.06, elev * 1.35 + 0.4);
+    this.hemiLight.intensity = 0.95 + dayAmt * 0.75;
+    this.hemiLight.color.setRGB(0.55 + dayAmt * 0.3, 0.6 + dayAmt * 0.22, 0.9);
+    this.hemiLight.groundColor.setRGB(0.13 + dayAmt * 0.07, 0.1 + dayAmt * 0.05, 0.2);
+    this.fillLight.intensity = 0.38 + dayAmt * 0.22;
 
-    this.starsMat.opacity = 0.25 + (1 - dayAmt) * 0.65;
+    this.starsMat.opacity = 0.32 + (1 - dayAmt) * 0.6;
 
     // Fog.
     if (this.scene?.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.copy(hor).lerp(top, 0.35);
-      this.scene.fog.density = 0.006 + (1 - dayAmt) * 0.004;
+      this.scene.fog.color.copy(hor).lerp(top, 0.4);
+      this.scene.fog.density = 0.0082 + (1 - dayAmt) * 0.0032;
     }
   }
 }

@@ -17,6 +17,24 @@ interface Creature {
   flee: number;
 }
 
+interface LifeStyle {
+  count: number;
+  height: [number, number];
+  core: [number, number, number];
+  halo: [number, number, number];
+  haloScale: number;
+}
+
+/** What drifts around each island: moths at Threshold, fireflies in the garden, sparks at the forge. */
+const LIFE: Record<string, LifeStyle> = {
+  threshold: { count: 2, height: [2.0, 3.6], core: [0.75, 1.2, 1.3], halo: [0.3, 0.9, 1.05], haloScale: 0.8 },
+  shard: { count: 2, height: [1.8, 3.4], core: [1.0, 0.75, 1.5], halo: [0.55, 0.35, 1.1], haloScale: 0.85 },
+  watcher: { count: 2, height: [2.6, 4.6], core: [1.3, 1.1, 0.75], halo: [1.0, 0.7, 0.35], haloScale: 0.9 },
+  ember: { count: 4, height: [1.4, 3.6], core: [1.7, 0.85, 0.4], halo: [1.3, 0.55, 0.26], haloScale: 0.75 },
+  garden: { count: 5, height: [1.2, 2.9], core: [0.95, 1.5, 0.95], halo: [0.5, 1.1, 0.6], haloScale: 0.8 },
+  veil: { count: 3, height: [1.6, 3.8], core: [0.8, 1.25, 1.6], halo: [0.4, 0.9, 1.3], haloScale: 0.9 },
+};
+
 /**
  * Small ambient life forms that drift around the islands and scatter when
  * the wanderer gets close. They are not enemies; they only make the sky
@@ -28,15 +46,16 @@ export class Fauna {
   constructor(scene: THREE.Scene, islands: IslandDef[]) {
     const rng = createRng(314159);
     const geo = new THREE.SphereGeometry(0.08, 8, 6);
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.6, 2.0) });
     for (const isle of islands) {
-      const count = isle.radius > 6 ? 4 : 2;
-      for (let i = 0; i < count; i++) {
-        const angle = rng() * TAU;
-        const radius = randRange(rng, isle.radius * 0.25, isle.radius * 0.75);
-        const height = randRange(rng, 1.6, 4.2);
-        const mesh = new THREE.Mesh(geo, mat.clone());
-        const halo = createGlowSprite(new THREE.Color(0.4, 1.2, 1.6), 0.9, 0.35);
+      const style = LIFE[isle.id];
+      if (!style) continue;
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(style.core[0], style.core[1], style.core[2]) });
+      for (let i = 0; i < style.count; i++) {
+        const angle = (i / style.count) * TAU + rng() * 1.2 + isle.x;
+        const radius = randRange(rng, isle.radius * 0.3, isle.radius * 0.72);
+        const height = randRange(rng, style.height[0], style.height[1]);
+        const mesh = new THREE.Mesh(geo, mat);
+        const halo = createGlowSprite(new THREE.Color(style.halo[0], style.halo[1], style.halo[2]), style.haloScale, 0.35);
         scene.add(mesh, halo);
         this.creatures.push({
           mesh,
@@ -45,7 +64,7 @@ export class Fauna {
           home: new THREE.Vector3(isle.x, isle.y, isle.z),
           radius,
           angle,
-          speed: randRange(rng, 0.08, 0.22) * (rng() < 0.5 ? 1 : -1),
+          speed: randRange(rng, 0.07, 0.2) * (rng() < 0.5 ? 1 : -1),
           height,
           phase: rng() * TAU,
           flee: 0,

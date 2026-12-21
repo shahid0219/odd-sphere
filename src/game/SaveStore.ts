@@ -1,6 +1,5 @@
 export interface SaveData {
   version: 3;
-  motes: number[];
   lanterns: string[];
   echoes: string[];
   bridgeOpen: boolean;
@@ -10,6 +9,7 @@ export interface SaveData {
   visitedIslands: string[];
   relics: string[];
   secrets: string[];
+  abilities: string[];
   switches: string[];
   platforms: string[];
 }
@@ -17,7 +17,7 @@ export interface SaveData {
 const STORAGE_KEY = 'oddsphere.save.v3';
 
 function emptyData(): SaveData {
-  return { version: 3, motes: [], lanterns: [], echoes: [], bridgeOpen: false, lastLantern: null, completed: false, tutorials: [], visitedIslands: [], relics: [], secrets: [], switches: [], platforms: [] };
+  return { version: 3, lanterns: [], echoes: [], bridgeOpen: false, lastLantern: null, completed: false, tutorials: [], visitedIslands: [], relics: [], secrets: [], switches: [], platforms: [], abilities: [] };
 }
 
 function stringList(value: unknown): string[] {
@@ -35,7 +35,6 @@ function loadRaw(): SaveData {
       if (parsed && parsed.version === 3) {
         return {
           version: 3,
-          motes: Array.isArray(parsed.motes) ? parsed.motes.filter((n): n is number => typeof n === 'number') : [],
           lanterns: stringList(parsed.lanterns),
           echoes: stringList(parsed.echoes),
           bridgeOpen: parsed.bridgeOpen === true,
@@ -47,6 +46,7 @@ function loadRaw(): SaveData {
           secrets: stringList(parsed.secrets),
           switches: stringList(parsed.switches),
           platforms: stringList(parsed.platforms),
+          abilities: stringList(parsed.abilities),
         };
       }
     }
@@ -57,11 +57,10 @@ function loadRaw(): SaveData {
   try {
     const raw = window.localStorage.getItem('oddsphere.save.v2');
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<{ version: number; motes: number[]; lanterns: string[]; echoes: string[]; bridgeOpen: boolean; lastLantern: string | null; completed: boolean }> | null;
+      const parsed = JSON.parse(raw) as Partial<{ version: number; lanterns: string[]; echoes: string[]; bridgeOpen: boolean; lastLantern: string | null; completed: boolean }> | null;
       if (parsed && parsed.version === 2) {
         return {
           version: 3,
-          motes: Array.isArray(parsed.motes) ? parsed.motes.filter((n): n is number => typeof n === 'number') : [],
           lanterns: stringList(parsed.lanterns),
           echoes: stringList(parsed.echoes),
           bridgeOpen: parsed.bridgeOpen === true,
@@ -73,6 +72,7 @@ function loadRaw(): SaveData {
           secrets: [],
           switches: [],
           platforms: [],
+          abilities: [],
         };
       }
     }
@@ -83,7 +83,7 @@ function loadRaw(): SaveData {
 }
 
 /**
- * Small localStorage wrapper for progress: collected motes, lit lanterns,
+ * Small localStorage wrapper for progress: lit lanterns,
  * echoes, the raised bridge, completion, tutorial progress and visited islands.
  * All failures (private mode, quota, blocked storage) are ignored.
  */
@@ -106,10 +106,6 @@ export class SaveStore {
     } catch {
       this.available = false;
     }
-  }
-
-  get motes(): readonly number[] {
-    return this.data.motes;
   }
 
   get lanterns(): readonly string[] {
@@ -180,12 +176,6 @@ export class SaveStore {
     this.flush();
   }
 
-  saveMote(id: number): void {
-    if (this.data.motes.includes(id)) return;
-    this.data.motes.push(id);
-    this.flush();
-  }
-
   saveLantern(id: string): void {
     if (!this.data.lanterns.includes(id)) this.data.lanterns.push(id);
     this.data.lastLantern = id;
@@ -231,6 +221,16 @@ export class SaveStore {
   savePlatform(id: string): void {
     if (this.data.platforms.includes(id)) return;
     this.data.platforms.push(id);
+    this.flush();
+  }
+
+  get abilities(): readonly string[] {
+    return this.data.abilities;
+  }
+
+  saveAbility(id: string): void {
+    if (this.data.abilities.includes(id)) return;
+    this.data.abilities.push(id);
     this.flush();
   }
 

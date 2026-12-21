@@ -7,13 +7,18 @@ export interface PromptInfo {
 }
 
 export interface GameEvents {
-  'mote:collected': { id: number; count: number; total: number };
   'lantern:lit': { id: string; name: string };
-  'echo:show': { text: string };
+  'echo:show': { text: string; speaker?: string };
   'echo:read': { id: string };
+  'inscription:read': { id: string; title: string; text: string };
   'relic:found': { id: string; text: string };
+  'ability:unlocked': { id: string; text: string };
+  'player:dashed': { x: number; z: number };
+  'gravity:sealed': Record<string, never>;
+  'shrine:locked': Record<string, never>;
   'switch:activated': { id: string; label: string };
   'secret:opened': { id: string };
+  'secret:discovered': { id: string; name: string; text: string; x: number; y: number; z: number };
   'platform:raised': { id: string };
   'bridge:rising': Record<string, never>;
   'bridge:open': Record<string, never>;
@@ -21,7 +26,7 @@ export interface GameEvents {
   'portal:entered': Record<string, never>;
   'game:started': Record<string, never>;
   'game:restarted': Record<string, never>;
-  'game:complete': { time: number; motes: number; total: number; flips: number; relics: number; relicTotal: number };
+  'game:complete': { time: number; motes: number; total: number; flips: number; relics: number; relicTotal: number; secretsFound: number };
   'gravity:changed': { inverted: boolean; automatic?: boolean };
   'player:jumped': Record<string, never>;
   'player:landed': { impact: number };

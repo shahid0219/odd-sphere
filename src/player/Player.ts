@@ -18,7 +18,20 @@ export interface PlayerCommand {
   sprint: boolean;
   /** Upward speed supplied by an updraft (0 when outside one). */
   updraft: number;
+  /** Dash pressed this step. */
+  dash: boolean;
+  /** Unit horizontal dash direction, already relative to the camera. */
+  dashX: number;
+  dashZ: number;
+  /** False inside sealed resonance zones where gravity cannot be inverted. */
+  allowFlip: boolean;
+  /** False inside sealed resonance zones where leaping and gliding are sealed. */
+  allowJump: boolean;
 }
+
+const DASH_SPEED = 18;
+const DASH_DURATION = 0.25;
+const DASH_COOLDOWN = 2.6;
 
 /**
  * Kinematic character controller powered by Rapier.
@@ -49,6 +62,10 @@ export class Player {
   private jumpAge = 0;
   private jumpsUsed = 0;
   glideActive = false;
+  dashUnlocked = false;
+  readonly dashDir = new THREE.Vector3(0, 0, -1);
+  private dashCooldown = 0;
+  private dashTimer = 0;
   private respawnPoint = new THREE.Vector3(START.x, START.y, START.z);
   private respawnLabel = 'Threshold';
   private prevGrounded = false;
@@ -83,14 +100,54 @@ export class Player {
     return this.respawnLabel;
   }
 
+  get isDashing(): boolean {
+    return this.dashTimer > 0;
+  }
+
+  get dashCooldownRatio(): number {
+    return Math.min(1, this.dashCooldown / DASH_COOLDOWN);
+  }
+
+  get dashReady(): boolean {
+    return this.dashUnlocked && this.dashCooldown <= 0;
+  }
+
   /** One fixed physics step. */
   update(dt: number, cmd: PlayerCommand): void {
     this.flipCooldown = Math.max(0, this.flipCooldown - dt);
+    this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    this.dashTimer = Math.max(0, this.dashTimer - dt);
     this.ungroundTimer = Math.max(0, this.ungroundTimer - dt);
     this.jumpAge += dt;
     this.lifting = false;
 
-    if (cmd.flip && this.flipCooldown <= 0) this.setInverted(!this.inverted);
+    if (cmd.flip) {
+      if (cmd.allowFlip && this.flipCooldown <= 0) this.setInverted(!this.inverted);
+      else if (!cmd.allowFlip) this.events.emit('gravity:sealed', {});
+    }
+
+    // Resonance dash: a short horizontal burst along the camera-relative
+    // movement direction. With no movement input, Game supplies camera forward.
+    if (cmd.dash && this.dashUnlocked && this.dashCooldown <= 0) {
+      let dx = cmd.dashX;
+      let dz = cmd.dashZ;
+      const len = Math.hypot(dx, dz);
+      if (len >= 0.1) {
+        dx /= len;
+        dz /= len;
+        this.dashDir.set(dx, 0, dz);
+        this.vel.x = dx * DASH_SPEED;
+        this.vel.z = dz * DASH_SPEED;
+        // Hold altitude through the burst so the dash is a true horizontal
+        // crossing; gravity resumes when the burst ends.
+        this.vel.y = 0;
+        this.dashTimer = DASH_DURATION;
+        this.dashCooldown = DASH_COOLDOWN;
+        this.grounded = false;
+        this.ungroundTimer = DASH_DURATION;
+        this.events.emit('player:dashed', { x: dx, z: dz });
+      }
+    }
 
     const upSign = this.upSign;
     // The character controller's "up" must follow gravity so that ground
@@ -98,10 +155,16 @@ export class Player {
     this.controller.setUp({ x: 0, y: upSign, z: 0 });
 
     // Horizontal velocity: quick on the ground, still responsive in the air.
+    // During the dash window, hold the burst speed so it covers a real gap.
     const speed = cmd.sprint ? PLAYER.sprintSpeed : PLAYER.moveSpeed;
-    const accel = (this.grounded ? PLAYER.groundAccel : PLAYER.airAccel) * dt;
-    this.vel.x = moveToward(this.vel.x, cmd.moveX * speed, accel);
-    this.vel.z = moveToward(this.vel.z, cmd.moveZ * speed, accel);
+    if (this.dashTimer > 0) {
+      this.vel.x = this.dashDir.x * DASH_SPEED;
+      this.vel.z = this.dashDir.z * DASH_SPEED;
+    } else {
+      const accel = (this.grounded ? PLAYER.groundAccel : PLAYER.airAccel) * dt;
+      this.vel.x = moveToward(this.vel.x, cmd.moveX * speed, accel);
+      this.vel.z = moveToward(this.vel.z, cmd.moveZ * speed, accel);
+    }
 
     // Coyote time + jump buffering.
     if (this.grounded) {
@@ -110,13 +173,13 @@ export class Player {
     } else {
       this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     }
-    if (cmd.jump) this.jumpBufferTimer = PLAYER.jumpBuffer;
+    if (cmd.jump) this.jumpBufferTimer = cmd.allowJump ? PLAYER.jumpBuffer : 0;
     else this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
 
     let jumped = false;
     // First jump (grounded / coyote) or a single double jump in the air.
     const canDouble = !this.grounded && this.jumpsUsed === 1 && !this.inverted;
-    if (this.jumpBufferTimer > 0 && (this.grounded || this.coyoteTimer > 0 || canDouble)) {
+    if (cmd.allowJump && this.jumpBufferTimer > 0 && (this.grounded || this.coyoteTimer > 0 || canDouble)) {
       const boost = canDouble ? PLAYER.jumpSpeed * 0.82 : PLAYER.jumpSpeed;
       this.vel.y = boost * upSign;
       this.grounded = false;
@@ -134,10 +197,11 @@ export class Player {
     const falling = this.vel.y * upSign < 0;
     let gravity: number;
     if (this.inverted) gravity = PLAYER.invertedGravity;
-    else if (falling && cmd.jumpHeld) gravity = PLAYER.gravity * 0.22;
+    else if (falling && cmd.jumpHeld && cmd.allowJump) gravity = PLAYER.gravity * 0.22;
     else if (falling) gravity = PLAYER.fallGravity;
     else if (!cmd.jumpHeld && this.jumpAge > PLAYER.jumpCutMinTime) gravity = PLAYER.jumpCutGravity;
     else gravity = PLAYER.gravity;
+    if (this.dashTimer > 0) gravity = 0;
     this.vel.y -= gravity * upSign * dt;
 
     if (this.inverted) this.vel.y = Math.min(this.vel.y, PLAYER.maxRise);
@@ -145,7 +209,7 @@ export class Player {
 
     // Glide: holding jump while falling softens gravity and caps descent.
     this.glideActive = false;
-    if (!this.grounded && !this.inverted && cmd.jumpHeld && this.vel.y < 0) {
+    if (cmd.allowJump && !this.grounded && !this.inverted && cmd.jumpHeld && this.vel.y < 0) {
       this.glideActive = true;
       this.vel.y = Math.max(this.vel.y, -4.2);
     }
@@ -173,6 +237,16 @@ export class Player {
     this.pos.y += mv.y;
     this.pos.z += mv.z;
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
+
+    // A low roof must stop upward momentum, not pin the wanderer beneath it.
+    // Zeroing the climb here also consumes the double jump on a ceiling bonk.
+    const wantUp = desired.y * upSign;
+    const gotUp = mv.y * upSign;
+    if (wantUp > 0.004 && gotUp < wantUp * 0.5) {
+      this.vel.y = 0;
+      this.ungroundTimer = Math.max(this.ungroundTimer, 0.05);
+      if (this.jumpsUsed === 1) this.jumpsUsed = 2;
+    }
 
     this.grounded = !jumped && !movingAway && this.ungroundTimer <= 0 && this.controller.computedGrounded();
     if (this.grounded) {
@@ -207,6 +281,10 @@ export class Player {
 
   toggleInverted(): void {
     this.setInverted(!this.inverted);
+  }
+
+  unlockDash(): void {
+    this.dashUnlocked = true;
   }
 
   setInverted(value: boolean, silent = false, automatic = false): void {
@@ -245,6 +323,7 @@ export class Player {
     const wasInverted = this.inverted;
     this.pos.copy(this.respawnPoint);
     this.vel.set(0, 0, 0);
+    this.dashTimer = 0;
     this.inverted = false;
     this.body.setTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z }, true);
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
@@ -256,6 +335,7 @@ export class Player {
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
     this.jumpAge = 0;
+    this.dashDir.set(0, 0, -1);
     if (wasInverted) this.events.emit('gravity:changed', { inverted: false });
     this.events.emit('player:respawned', { label: this.respawnLabel });
     this.audio.respawn();
@@ -264,6 +344,7 @@ export class Player {
   teleport(x: number, y: number, z: number): void {
     this.pos.set(x, y, z);
     this.vel.set(0, 0, 0);
+    this.dashTimer = 0;
     this.body.setTranslation({ x, y, z }, true);
     this.body.setNextKinematicTranslation({ x, y, z });
     this.grounded = false;
@@ -280,6 +361,10 @@ export class Player {
     this.flipT = 0;
     this.flipCount = 0;
     this.flipCooldown = 0.3;
+    this.dashUnlocked = false;
+    this.dashCooldown = 0;
+    this.dashTimer = 0;
+    this.dashDir.set(0, 0, -1);
     this.jumpsUsed = 0;
     this.respawnPoint.set(START.x, START.y, START.z);
     this.respawnLabel = 'Threshold';

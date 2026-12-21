@@ -73,6 +73,32 @@ export class Echoes {
     return this.items.filter((item) => item.read).length;
   }
 
+  /** Returns the nearest unread echo within interaction range, or null. */
+  nearUnread(pos: THREE.Vector3): EchoWisp | null {
+    let best: EchoWisp | null = null;
+    let bestDist = Infinity;
+    for (const item of this.items) {
+      if (item.read) continue;
+      const dx = pos.x - item.def.x;
+      const dz = pos.z - item.def.z;
+      const dy = pos.y - item.def.y;
+      const d = Math.hypot(dx, dz);
+      if (d < ECHO_RADIUS * 1.6 && Math.abs(dy) < 2.0 && d < bestDist) {
+        best = item;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  /** Reads an echo if the player is close enough. Returns true if read. */
+  tryRead(pos: THREE.Vector3): boolean {
+    const item = this.nearUnread(pos);
+    if (!item) return false;
+    this.read(item);
+    return true;
+  }
+
   update(dt: number, time: number, playerPos: THREE.Vector3 | null): void {
     for (const item of this.items) {
       const t = time * 1.3 + item.phase;
@@ -87,12 +113,12 @@ export class Echoes {
       item.halo.scale.setScalar((0.9 + 0.5 * item.glow) + Math.sin(t * 2.0) * 0.08);
       item.coreMat.color.copy(CORE_COLOR).multiplyScalar(0.45 + 0.55 * item.glow);
 
-      if (item.read || !playerPos) continue;
-      const dx = playerPos.x - item.def.x;
-      const dz = playerPos.z - item.def.z;
-      const dy = playerPos.y - item.def.y;
-      if (Math.hypot(dx, dz) < ECHO_RADIUS && Math.abs(dy) < 1.6) {
-        this.read(item);
+      // Proximity highlight: an unread echo brightens when the wanderer is close.
+      if (!item.read && playerPos) {
+        const d = Math.hypot(playerPos.x - item.def.x, playerPos.z - item.def.z);
+        const near = Math.max(0, 1 - d / (ECHO_RADIUS * 1.6));
+        item.halo.scale.setScalar((0.9 + 0.5 * item.glow) + Math.sin(t * 2.0) * 0.08 + near * 0.6);
+        item.haloMat.opacity = (0.22 + 0.3 * item.glow) + Math.sin(t * 2.2) * 0.06 * item.glow + near * 0.35;
       }
     }
   }
@@ -100,7 +126,7 @@ export class Echoes {
   private read(item: EchoWisp): void {
     if (item.read) return;
     item.read = true;
-    this.events.emit('echo:show', { text: item.def.text });
+    this.events.emit('echo:show', { text: item.def.text, speaker: item.def.speaker });
     this.events.emit('echo:read', { id: item.def.id });
     gsap.killTweensOf(item.halo.scale);
     gsap.fromTo(item.halo.scale, { x: 3.2, y: 3.2, z: 3.2 }, { x: 1.2, y: 1.2, z: 1.2, duration: 1.3, ease: 'power2.out' });

@@ -299,6 +299,23 @@ export class AudioEngine {
     this.tone({ freq: 1318.5, dur: 1.1, gain: 0.02, type: 'sine', delay: 0.08 });
   }
 
+  /** A short, bright air-cut for Resonance Dash. */
+  dash(): void {
+    this.tone({ freq: 740, to: 320, dur: 0.2, gain: 0.075, type: 'triangle' });
+    this.tone({ freq: 1480, to: 640, dur: 0.14, gain: 0.035, type: 'sine', delay: 0.015 });
+    this.noiseBurst({ dur: 0.22, gain: 0.075, freq: 2400, q: 0.7, type: 'bandpass' });
+  }
+
+  /** Warm, low chime for the hidden discovery in the Threshold vault. */
+  discovery(): void {
+    const chord = [196.0, 293.66, 392.0, 587.33];
+    chord.forEach((f, i) => {
+      this.tone({ freq: f, dur: 2.6, gain: 0.075, attack: 0.08, delay: i * 0.11, type: i % 2 ? 'triangle' : 'sine' });
+    });
+    this.tone({ freq: 1174.66, dur: 1.8, gain: 0.03, attack: 0.05, delay: 0.5, type: 'sine' });
+    this.noiseBurst({ dur: 1.4, gain: 0.035, freq: 1500, q: 0.5 });
+  }
+
   portalAwaken(): void {
     const chord = [130.81, 196.0, 261.63, 329.63, 392.0, 523.25];
     chord.forEach((f, i) => {

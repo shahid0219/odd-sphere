@@ -21,6 +21,7 @@ export class TouchControls {
   private interactLabel = must('#btn-interact-label');
   private jumpBtn = must<HTMLButtonElement>('#btn-jump');
   private flipBtn = must<HTMLButtonElement>('#btn-flip');
+  private dashBtn = must<HTMLButtonElement>('#btn-dash');
 
   private joyId: number | null = null;
   private lookId: number | null = null;
@@ -39,11 +40,16 @@ export class TouchControls {
     this.bindButton(this.jumpBtn, 'Space');
     this.bindButton(this.flipBtn, 'KeyQ');
     this.bindButton(this.interactBtn, 'KeyE');
+    this.bindButton(this.dashBtn, 'KeyR');
 
     events.on('prompt:changed', (prompt) => {
       const show = prompt?.action === 'interact';
       this.interactBtn.classList.toggle('hidden', !show);
-      if (show) this.interactLabel.textContent = prompt.label;
+      if (show) {
+        this.interactLabel.textContent = this.shortLabel(prompt.label);
+        this.interactBtn.setAttribute('aria-label', prompt.label);
+        this.interactBtn.title = prompt.label;
+      }
     });
     events.on('hud:visible', ({ visible }) => {
       if (!visible) this.interactBtn.classList.add('hidden');
@@ -58,12 +64,39 @@ export class TouchControls {
     if (!active) this.releaseAll();
   }
 
+  setDashAvailable(available: boolean): void {
+    this.dashBtn.classList.toggle('hidden', !available);
+    if (!available) {
+      this.dashBtn.classList.remove('cooling', 'ready');
+      this.dashBtn.style.setProperty('--dash-cd', '0');
+    }
+  }
+
+  /** Fill the Dash button with a dark cooldown sweep until it is ready again. */
+  setDashCooldown(ratio: number): void {
+    const r = Math.max(0, Math.min(1, ratio));
+    this.dashBtn.style.setProperty('--dash-cd', r.toFixed(3));
+    this.dashBtn.classList.toggle('cooling', r > 0.001);
+    this.dashBtn.classList.toggle('ready', r <= 0.001);
+  }
+
+  /** Keep long prompts readable on the small round button. */
+  private shortLabel(label: string): string {
+    if (/^Wake the .+mechanism$/i.test(label)) return 'Mechanism';
+    if (/^Touch the .+shrine$/i.test(label)) return 'Touch shrine';
+    if (/^Read the stone$/i.test(label)) return 'Read';
+    if (/^Listen to the whisper$/i.test(label)) return 'Listen';
+    if (/^Ring the bell$/i.test(label)) return 'Ring bell';
+    if (/^Open the hidden way$/i.test(label)) return 'Hidden way';
+    return label.length > 18 ? `${label.slice(0, 17)}…` : label;
+  }
+
   private releaseAll(): void {
     this.joyId = null;
     this.lookId = null;
     this.resetJoystick();
     this.input.setVirtualMove(0, 0, false);
-    for (const code of ['Space', 'KeyQ', 'KeyE']) this.input.setVirtualDown(code, false);
+    for (const code of ['Space', 'KeyQ', 'KeyE', 'KeyR']) this.input.setVirtualDown(code, false);
   }
 
   private resetJoystick(): void {

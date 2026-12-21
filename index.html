@@ -3,133 +3,188 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#06050f" />
+    <meta name="theme-color" content="#07070f" />
     <meta
       name="description"
-      content="ODDSPHERE — explore a small floating world where gravity is a choice. Ring the bell, ride the sky, wake the door."
+      content="ODDSPHERE — a quiet odyssey in six islands. Carry six remembered voices to the door on the Veil."
     />
     <title>ODDSPHERE</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preload" href="/fonts/cormorant-garamond-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/karla-latin.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <div id="app">
       <canvas id="scene" aria-label="ODDSPHERE 3D world"></canvas>
       <div id="vignette" aria-hidden="true"></div>
+      <div id="grain" aria-hidden="true"></div>
       <div id="fade" aria-hidden="true"></div>
 
-      <!-- Loading -->
-      <section id="loading" class="overlay" aria-live="polite">
-        <div class="load-inner">
-          <span class="mark">ODDSPHERE</span>
-          <div class="load-line"><span id="loading-bar"></span></div>
+      <!-- Loading: a painted vale, a chapter line and a quiet progress rule -->
+      <section id="loading" aria-live="polite" aria-label="Loading ODDSPHERE">
+        <div class="load-art" aria-hidden="true">
+          <picture>
+            <source media="(orientation: portrait)" srcset="./art/loading-portrait.jpg" />
+            <img src="./art/loading-landscape.jpg" alt="" decoding="async" fetchpriority="high" />
+          </picture>
+        </div>
+        <div class="load-shade" aria-hidden="true"></div>
+        <div class="load-frame">
+          <header class="load-head">
+            <span class="eyebrow">A quiet odyssey in six islands</span>
+            <span class="load-count"><span id="loading-step">01</span><i>/</i>06</span>
+          </header>
+          <div class="load-title">
+            <span class="load-rule" aria-hidden="true"></span>
+            <h1 class="wordmark">Oddsphere</h1>
+            <p class="load-lead" id="loading-lead">Six islands. One bell. A door that remembers.</p>
+          </div>
+          <footer class="load-foot">
+            <div class="load-status">
+              <span id="loading-text" class="load-phase">Shaping the sky</span>
+              <span class="load-pct"><span id="loading-pct">0</span><i>%</i></span>
+            </div>
+            <div class="load-line"><span id="loading-bar"></span></div>
+            <p class="load-note" id="loading-note">Sound on · about twenty minutes</p>
+          </footer>
         </div>
       </section>
 
-      <!-- Title: cinematic main menu over the live world -->
-      <section id="title" class="hidden" aria-label="ODDSPHERE">
+      <!-- Title: the live world behind a quiet typographic menu -->
+      <section id="title" class="hidden" aria-label="Main menu">
         <div class="title-block">
-          <span class="mark title-mark">ODDSPHERE</span>
-          <span id="title-hint" class="title-hint">Click to wake</span>
-          <div class="menu-actions" aria-label="Main menu">
-            <button id="btn-new-game" class="btn primary" type="button">New Game</button>
-            <button id="btn-continue-game" class="btn ghost" type="button">Continue</button>
-            <button id="btn-menu-settings" class="btn ghost" type="button">Settings</button>
-            <button id="btn-menu-controls" class="btn ghost" type="button">Controls</button>
-            <button id="btn-menu-credits" class="btn ghost" type="button">Credits</button>
-          </div>
+          <p class="eyebrow">A quiet odyssey in six islands</p>
+          <h1 class="title-logo">Oddsphere</h1>
+          <p class="title-tagline">Six islands kept apart. One light kept back.</p>
+          <nav class="menu" aria-label="Main menu">
+            <button id="btn-continue-game" class="menu-item is-primary" type="button">
+              <span id="btn-continue-text">Enter the vale</span>
+              <span class="menu-note" id="btn-continue-note">begin at the threshold</span>
+            </button>
+            <button id="btn-new-game" class="menu-item hidden" type="button">
+              <span>Begin again</span>
+              <span class="menu-note">clear saved progress</span>
+            </button>
+            <button id="btn-menu-settings" class="menu-item" type="button">Settings</button>
+            <button id="btn-menu-controls" class="menu-item" type="button">Controls</button>
+            <button id="btn-menu-credits" class="menu-item" type="button">Credits</button>
+          </nav>
+          <p id="title-hint" class="title-hint">Click to enter</p>
         </div>
       </section>
 
-      <!-- Pause -->
+      <!-- Pause: menu and the voices carried so far -->
       <section id="pause" class="overlay hidden" aria-label="Paused">
-        <div class="panel">
-          <h2>Paused</h2>
-          <div class="panel-actions">
-            <button id="btn-resume" class="btn primary" type="button">Resume</button>
-            <button id="btn-restart-checkpoint" class="btn ghost" type="button">Restart checkpoint</button>
-            <button id="btn-pause-settings" class="btn ghost" type="button">Settings</button>
-            <button id="btn-pause-controls" class="btn ghost" type="button">Controls</button>
-            <button id="btn-main-menu" class="btn ghost" type="button">Main menu</button>
+        <div class="page page-pause">
+          <div class="pause-main">
+            <span class="eyebrow">Paused</span>
+            <h2 class="page-title">The vale waits.</h2>
+            <nav class="menu menu-left" aria-label="Pause menu">
+              <button id="btn-resume" class="menu-item is-primary" type="button">Resume</button>
+              <button id="btn-restart-checkpoint" class="menu-item" type="button">Return to the last lantern</button>
+              <button id="btn-pause-settings" class="menu-item" type="button">Settings</button>
+              <button id="btn-pause-controls" class="menu-item" type="button">Controls</button>
+              <button id="btn-main-menu" class="menu-item" type="button">Leave to the title</button>
+            </nav>
           </div>
+          <aside class="pause-aside" id="pause-journal" aria-label="Voices carried"></aside>
         </div>
       </section>
 
       <!-- Settings -->
       <section id="settings" class="overlay hidden" aria-label="Settings">
-        <div class="panel">
-          <h2>Settings</h2>
-          <label class="setting-row">Volume
-            <input id="volume-slider" type="range" min="0" max="100" value="85" />
-          </label>
-          <label class="setting-row">Mute
-            <button id="btn-mute-toggle" class="btn ghost" type="button">Sound on</button>
-          </label>
-          <p class="setting-note">Quality: <span id="quality-label"></span></p>
-          <button id="btn-close-settings" class="btn primary" type="button">Close</button>
+        <div class="page page-narrow">
+          <span class="eyebrow">Settings</span>
+          <h2 class="page-title">Sound and sky</h2>
+          <div class="form">
+            <label class="setting-row">
+              <span>Volume</span>
+              <input id="volume-slider" type="range" min="0" max="100" value="85" />
+            </label>
+            <div class="setting-row">
+              <span>Audio</span>
+              <button id="btn-mute-toggle" class="text-btn" type="button">Sound on</button>
+            </div>
+            <p class="setting-row setting-static">
+              <span>Sky detail</span>
+              <span id="quality-label" class="setting-value">High</span>
+            </p>
+          </div>
+          <p class="page-note">Touch screens use the buttons on screen. With a keyboard, M toggles sound.</p>
+          <button id="btn-close-settings" class="menu-item is-primary page-back" type="button">Back</button>
         </div>
       </section>
 
       <!-- Controls -->
       <section id="controls" class="overlay hidden" aria-label="Controls">
-        <div class="panel">
-          <h2>Controls</h2>
+        <div class="page page-narrow">
+          <span class="eyebrow">Controls</span>
+          <h2 class="page-title">How to wander</h2>
           <ul class="control-list">
-            <li><kbd>W A S D</kbd> Move</li>
-            <li><kbd>Space</kbd> Jump</li>
-            <li><kbd>Shift</kbd> Sprint</li>
-            <li><kbd>Q</kbd> / <kbd>F</kbd> Flip gravity</li>
-            <li><kbd>E</kbd> Interact</li>
-            <li><kbd>M</kbd> Mute</li>
-            <li><kbd>Esc</kbd> Pause</li>
+            <li><span class="control-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="control-act">Walk</span></li>
+            <li><span class="control-keys"><kbd>Mouse</kbd></span><span class="control-act">Look around</span></li>
+            <li><span class="control-keys"><kbd>Space</kbd></span><span class="control-act">Jump</span></li>
+            <li><span class="control-keys"><kbd>Shift</kbd></span><span class="control-act">Run</span></li>
+            <li><span class="control-keys"><kbd>Q</kbd><kbd>F</kbd></span><span class="control-act">Let the ground fall away</span></li>
+            <li><span class="control-keys"><kbd>E</kbd></span><span class="control-act">Listen, read, touch, ring</span></li>
+            <li><span class="control-keys"><kbd>R</kbd></span><span class="control-act">Resonance Dash, once the shrine wakes</span></li>
+            <li><span class="control-keys"><kbd>M</kbd></span><span class="control-act">Sound on or off</span></li>
+            <li><span class="control-keys"><kbd>Esc</kbd></span><span class="control-act">Pause</span></li>
           </ul>
-          <button id="btn-close-controls" class="btn primary" type="button">Close</button>
+          <p class="page-note">On touch screens: drag the left side to walk, drag the sky to look, and use the Jump, Flip, Dash and Interact buttons.</p>
+          <button id="btn-close-controls" class="menu-item is-primary page-back" type="button">Back</button>
         </div>
       </section>
 
       <!-- Credits -->
       <section id="credits" class="overlay hidden" aria-label="Credits">
-        <div class="panel">
-          <h2>Credits</h2>
-          <p class="credit-line">ODDSPHERE is an original browser game built with Three.js, Rapier, GSAP and Vite.</p>
-          <p class="credit-line">Design, world, character, interface, music and sound are created in code for this project.</p>
-          <button id="btn-close-credits" class="btn primary" type="button">Close</button>
+        <div class="page page-narrow">
+          <span class="eyebrow">Credits</span>
+          <h2 class="page-title">Made in code and quiet</h2>
+          <div class="credit-lines" id="credits-lines"></div>
+          <button id="btn-close-credits" class="menu-item is-primary page-back" type="button">Back</button>
         </div>
       </section>
 
-      <!-- In-game HUD: minimal and quiet -->
+      <!-- In-game HUD: quiet text, no boxes -->
       <div id="hud" class="hidden">
-        <div class="hud-corner hud-right">
-          <div id="gravity" class="gravity" data-up="false" title="Gravity">
-            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-              <path d="M12 3v13m0 0l-4.2-4.2M12 16l4.2-4.2M5 21h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        <div id="dash-meter" class="dash-meter hidden" aria-live="off">
+          <span class="dash-meter-label"><kbd>R</kbd><span>Resonance</span></span>
+          <span class="dash-meter-track"><span id="dash-meter-fill" class="dash-meter-fill"></span></span>
+        </div>
+        <div class="hud-corner">
+          <div id="gravity" class="gravity" data-up="false" title="Gravity" aria-label="Gravity direction">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M12 3v13m0 0l-4.2-4.2M12 16l4.2-4.2M5 21h14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </div>
+          <button id="btn-pause" class="glyph-btn pause-btn" type="button" aria-label="Pause" title="Pause">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M8.5 5.5v13M15.5 5.5v13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
           <button id="btn-sound" class="glyph-btn" type="button" aria-label="Toggle sound" aria-pressed="false" title="Sound">
-            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
               <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
-              <path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-              <path class="slash" d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              <path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              <path class="slash" d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
             </svg>
           </button>
         </div>
 
-        <div id="whisper" class="whisper hidden" aria-live="polite"></div>
+        <div id="voice" class="voice hidden" aria-live="polite">
+          <span id="whisper-speaker" class="voice-speaker"></span>
+          <p id="whisper" class="voice-text"></p>
+        </div>
 
         <div id="prompt" class="prompt hidden" aria-live="polite">
           <kbd id="prompt-key">E</kbd>
           <span id="prompt-label"></span>
         </div>
 
-        <div id="keys" class="keys hidden" aria-hidden="true">
-          <span class="key-hint" data-hint="move"><kbd>W A S D</kbd></span>
-          <span class="key-hint" data-hint="jump"><kbd>Space</kbd></span>
-          <span class="key-hint" data-hint="flip"><kbd>Q</kbd></span>
-          <span class="key-hint" data-hint="sprint"><kbd>Shift</kbd></span>
-        </div>
-
-        <div id="look-hint" class="look-hint hidden">Click to look around</div>
         <div id="guide" class="guide hidden" aria-live="polite"></div>
         <div id="notice" class="notice hidden" aria-live="polite"></div>
+        <div id="look-hint" class="look-hint hidden">Click to look around</div>
       </div>
 
       <!-- Touch controls -->
@@ -140,38 +195,41 @@
         </div>
         <div class="touch-buttons">
           <button id="btn-interact" class="tbtn interact hidden" type="button">
-            <span class="tbtn-icon">✦</span><span id="btn-interact-label">Ring</span>
+            <span class="tbtn-icon" aria-hidden="true">✦</span><span id="btn-interact-label">Read</span>
           </button>
           <button id="btn-flip" class="tbtn flip" type="button">
-            <span class="tbtn-icon">⇅</span><span>Flip</span>
+            <span class="tbtn-icon" aria-hidden="true">⇅</span><span>Flip</span>
           </button>
           <button id="btn-jump" class="tbtn jump" type="button">
-            <span class="tbtn-icon">↑</span><span>Jump</span>
+            <span class="tbtn-icon" aria-hidden="true">↑</span><span>Jump</span>
+          </button>
+          <button id="btn-dash" class="tbtn dash hidden" type="button">
+            <span class="tbtn-icon" aria-hidden="true">»</span><span>Dash</span>
           </button>
         </div>
       </div>
 
-
       <!-- Completion -->
       <section id="complete" class="overlay hidden" aria-labelledby="complete-title">
-        <div class="complete-inner">
-          <span class="mark">ODDSPHERE</span>
-          <h1 id="complete-title">The sphere awakens</h1>
-          <p class="complete-line">You carried every scattered light home.</p>
+        <div class="page page-ending">
+          <span class="eyebrow">The door remembers</span>
+          <h1 id="complete-title" class="ending-title">Come home</h1>
+          <div class="ending-lines" id="complete-lines"></div>
+          <div class="ending-voices" id="complete-voices" aria-label="Voices carried through the door"></div>
           <p id="complete-stats" class="complete-stats"></p>
-          <div class="complete-actions">
-            <button id="btn-continue" class="btn primary" type="button">Keep wandering</button>
-            <button id="btn-restart" class="btn ghost" type="button" title="Clears saved progress">Begin again</button>
+          <div class="ending-actions">
+            <button id="btn-continue" class="menu-item is-primary" type="button">Stay a while</button>
+            <button id="btn-restart" class="menu-item" type="button" title="Clears saved progress">Wake on Threshold again</button>
           </div>
         </div>
       </section>
 
       <!-- Error / recovery -->
       <section id="error" class="overlay hidden" role="alert">
-        <div class="error-inner">
-          <span class="mark">ODDSPHERE</span>
+        <div class="page page-narrow">
+          <span class="eyebrow">Oddsphere</span>
           <p id="error-message" class="error-text">The sky could not take shape.</p>
-          <button id="btn-retry" class="btn primary" type="button">Try again</button>
+          <button id="btn-retry" class="menu-item is-primary" type="button">Try again</button>
         </div>
       </section>
     </div>

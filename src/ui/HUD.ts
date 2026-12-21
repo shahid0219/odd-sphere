@@ -9,27 +9,32 @@ function must<T extends HTMLElement>(selector: string): T {
 }
 
 /**
- * Quiet heads-up display: a row of mote lights, a gravity glyph, a sound
- * toggle, key hints that retire once used, one-line whispers and contextual
- * prompts. No objective text, no panels, no toasts.
+ * Quiet heads-up display: a resonance rule, a gravity glyph, a sound toggle,
+ * one-line voices with a speaker label, contextual prompts without boxes, and
+ * a single small-caps notice at the top.
  */
 export class HUD {
   private root = must('#hud');
   private gravityEl = must('#gravity');
   private soundBtn = must<HTMLButtonElement>('#btn-sound');
+  private voiceEl = must('#voice');
   private whisperEl = must('#whisper');
+  private speakerEl = must('#whisper-speaker');
   private promptEl = must('#prompt');
   private promptKey = must('#prompt-key');
   private promptLabel = must('#prompt-label');
   private lookHint = must('#look-hint');
-  private keysEl = must('#keys');
   private guideEl = must('#guide');
   private noticeEl = must('#notice');
+  private dashMeter = must('#dash-meter');
+  private dashFill = must('#dash-meter-fill');
   private noticeTimer = 0;
-
-  private whisperTimer = 0;
-  private keysTimer = 0;
-  private keysShownFor = 0;
+  private noticeActive = false;
+  private noticePriority = 0;
+  private noticePending: { text: string; duration: number; priority: number } | null = null;
+  private dashState = '';
+  private voiceTimer = 0;
+  private guideOn = false;
 
   constructor(
     private events: EventBus,
@@ -45,7 +50,6 @@ export class HUD {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || this.root.classList.contains('hidden')) return;
       if (e.code === 'KeyM') this.toggleSound();
-      this.markKeyUsed(e.code);
     });
 
     this.wireEvents();
@@ -63,23 +67,34 @@ export class HUD {
       }
     });
 
-
     this.events.on('gravity:changed', ({ inverted }) => this.setGravity(inverted, true));
 
     this.events.on('prompt:changed', (prompt) => this.setPrompt(prompt));
 
-    this.events.on('echo:show', ({ text }) => this.showWhisper(text));
+    this.events.on('echo:show', ({ text, speaker }) => this.showWhisper(text, 5600, speaker ?? ''));
   }
 
-  setMotes(_count: number, _total?: number): void {
-    // Motes are no longer part of progression.
+  get whisperVisible(): boolean {
+    return !this.voiceEl.classList.contains('hidden');
+  }
+
+  /** Desktop resonance readiness: a small label and a hairline fill. */
+  setDashState(unlocked: boolean, cooldown01: number, ready: boolean): void {
+    const fill = Math.round(clamp01(1 - cooldown01) * 100);
+    const key = `${unlocked ? 1 : 0}:${fill}:${ready ? 1 : 0}`;
+    if (key === this.dashState) return;
+    this.dashState = key;
+    this.dashMeter.classList.toggle('hidden', !unlocked);
+    this.dashMeter.classList.toggle('ready', ready);
+    this.dashMeter.classList.toggle('cooling', unlocked && !ready);
+    this.dashFill.style.width = `${fill}%`;
   }
 
   setGravity(inverted: boolean, animate = false): void {
     this.gravityEl.dataset.up = String(inverted);
     if (animate) {
       gsap.killTweensOf(this.gravityEl);
-      gsap.fromTo(this.gravityEl, { scale: 1.16 }, { scale: 1, duration: 0.45, ease: 'back.out(2)' });
+      gsap.fromTo(this.gravityEl, { scale: 1.14 }, { scale: 1, duration: 0.5, ease: 'power2.out' });
     }
   }
 
@@ -105,57 +120,40 @@ export class HUD {
     this.promptEl.classList.remove('hidden');
   }
 
-  showWhisper(text: string): void {
-    window.clearTimeout(this.whisperTimer);
+  /** Shows a spoken line with an optional speaker label. */
+  showWhisper(text: string, duration = 4800, speaker = ''): void {
+    window.clearTimeout(this.voiceTimer);
+    this.speakerEl.textContent = speaker;
     this.whisperEl.textContent = text;
-    this.whisperEl.classList.remove('hidden', 'fading');
-    this.whisperEl.style.opacity = '';
-    gsap.killTweensOf(this.whisperEl);
-    gsap.fromTo(this.whisperEl, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.7, ease: 'power2.out' });
-    this.whisperTimer = window.setTimeout(() => this.fadeWhisper(), 4800);
+    this.voiceEl.classList.remove('hidden');
+    this.voiceEl.style.opacity = '';
+    gsap.killTweensOf(this.voiceEl);
+    gsap.fromTo(this.voiceEl, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.85, ease: 'power2.out' });
+    this.voiceTimer = window.setTimeout(() => this.fadeWhisper(), duration);
   }
 
   hideWhisper(): void {
-    window.clearTimeout(this.whisperTimer);
-    gsap.killTweensOf(this.whisperEl);
-    this.whisperEl.classList.add('hidden');
+    window.clearTimeout(this.voiceTimer);
+    gsap.killTweensOf(this.voiceEl);
+    this.voiceEl.classList.add('hidden');
+    this.voiceEl.style.opacity = '';
   }
 
   private fadeWhisper(): void {
-    gsap.killTweensOf(this.whisperEl);
-    gsap.to(this.whisperEl, {
+    gsap.killTweensOf(this.voiceEl);
+    gsap.to(this.voiceEl, {
       opacity: 0,
-      duration: 1.1,
+      duration: 1.2,
       ease: 'power2.in',
-      onComplete: () => this.whisperEl.classList.add('hidden'),
+      onComplete: () => {
+        this.voiceEl.classList.add('hidden');
+        this.voiceEl.style.opacity = '';
+      },
     });
   }
 
   setLookHint(visible: boolean): void {
     this.lookHint.classList.toggle('hidden', !visible);
-  }
-
-  /** Desktop only: show tiny key hints that retire as each key is first used. */
-  showKeysOnce(): void {
-    if (this.touch) return;
-    window.clearTimeout(this.keysTimer);
-    this.keysEl.classList.remove('hidden', 'fade-all');
-    this.keysEl.querySelectorAll('.key-hint').forEach((el) => el.classList.remove('used'));
-    const stamp = ++this.keysShownFor;
-    this.keysTimer = window.setTimeout(() => {
-      if (stamp === this.keysShownFor) this.keysEl.classList.add('fade-all');
-    }, 15000);
-  }
-
-  private markKeyUsed(code: string): void {
-    let hint = '';
-    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) hint = 'move';
-    else if (code === 'Space') hint = 'jump';
-    else if (code === 'KeyQ' || code === 'KeyF') hint = 'flip';
-    else if (code === 'ShiftLeft' || code === 'ShiftRight') hint = 'sprint';
-    if (!hint) return;
-    const el = this.keysEl.querySelector(`.key-hint[data-hint="${hint}"]`);
-    el?.classList.add('used');
   }
 
   resetForNewRun(): void {
@@ -164,38 +162,101 @@ export class HUD {
     this.hideGuide();
     this.hideNotice();
     this.setPrompt(null);
+    this.setDashState(false, 0, false);
   }
 
-  /** Shows a short contextual guide line that disappears once learned. */
+  /** Shows a quiet contextual guide line that disappears once learned. */
   showGuide(text: string): void {
-    if (this.guideEl.textContent === text && !this.guideEl.classList.contains('hidden')) return;
+    if (this.guideOn) {
+      if (this.guideEl.textContent === text) return;
+      this.guideEl.textContent = text;
+      return;
+    }
+    this.guideOn = true;
     this.guideEl.textContent = text;
     this.guideEl.classList.remove('hidden');
     gsap.killTweensOf(this.guideEl);
-    gsap.fromTo(this.guideEl, { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' });
+    gsap.fromTo(this.guideEl, { opacity: 0, y: 5 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' });
   }
 
   hideGuide(): void {
-    if (this.guideEl.classList.contains('hidden')) return;
+    if (!this.guideOn) return;
+    this.guideOn = false;
     gsap.killTweensOf(this.guideEl);
-    gsap.to(this.guideEl, { opacity: 0, duration: 0.3, ease: 'power2.in', onComplete: () => this.guideEl.classList.add('hidden') });
+    gsap.to(this.guideEl, {
+      opacity: 0,
+      duration: 0.3,
+      ease: 'power2.in',
+      onComplete: () => {
+        if (this.guideOn) return;
+        this.guideEl.classList.add('hidden');
+        this.guideEl.style.opacity = '';
+      },
+    });
   }
 
-  /** Brief system notice (checkpoint, respawn, island name, mechanic tip). */
-  showNotice(text: string, duration = 2400): void {
+  /**
+   * Brief system notice. Higher priority notices (progression, discoveries)
+   * replace lower-priority hints. Lower-priority hints wait in a single slot
+   * until the current notice has been read, so notices never stack.
+   */
+  showNotice(text: string, duration = 2600, priority = 0): void {
+    const prio = priority;
+    const dur = Math.max(300, priority >= 2 ? Math.max(duration, 3000) : duration);
+    if (this.noticeActive) {
+      if (prio < this.noticePriority) {
+        if (!this.noticePending || prio >= this.noticePending.priority) {
+          this.noticePending = { text, duration: dur, priority: prio };
+        }
+        return;
+      }
+      this.noticePending = null;
+    }
+    this.displayNotice(text, dur, prio);
+  }
+
+  private displayNotice(text: string, duration: number, priority: number): void {
     window.clearTimeout(this.noticeTimer);
+    this.noticeActive = true;
+    this.noticePriority = priority;
     this.noticeEl.textContent = text;
     this.noticeEl.classList.remove('hidden');
     gsap.killTweensOf(this.noticeEl);
-    gsap.fromTo(this.noticeEl, { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' });
-    this.noticeTimer = window.setTimeout(() => this.hideNotice(), duration);
+    this.noticeEl.style.opacity = '';
+    gsap.fromTo(this.noticeEl, { opacity: 0, y: -5 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' });
+    this.noticeTimer = window.setTimeout(() => this.finishNotice(), duration);
   }
 
+  private finishNotice(): void {
+    window.clearTimeout(this.noticeTimer);
+    if (!this.noticeActive) return;
+    this.noticeActive = false;
+    this.noticePriority = 0;
+    gsap.killTweensOf(this.noticeEl);
+    gsap.to(this.noticeEl, {
+      opacity: 0,
+      duration: 0.4,
+      ease: 'power2.in',
+      onComplete: () => {
+        if (this.noticeActive) return;
+        this.noticeEl.classList.add('hidden');
+        this.noticeEl.style.opacity = '';
+        const next = this.noticePending;
+        this.noticePending = null;
+        if (next) this.displayNotice(next.text, next.duration, next.priority);
+      },
+    });
+  }
+
+  /** Clears the current notice and any queued hint immediately. */
   hideNotice(): void {
     window.clearTimeout(this.noticeTimer);
-    if (this.noticeEl.classList.contains('hidden')) return;
+    this.noticePending = null;
+    this.noticeActive = false;
+    this.noticePriority = 0;
     gsap.killTweensOf(this.noticeEl);
-    gsap.to(this.noticeEl, { opacity: 0, duration: 0.4, ease: 'power2.in', onComplete: () => this.noticeEl.classList.add('hidden') });
+    this.noticeEl.classList.add('hidden');
+    this.noticeEl.style.opacity = '';
   }
 
   private toggleSound(): void {
@@ -203,4 +264,8 @@ export class HUD {
     this.soundBtn.classList.toggle('muted', muted);
     this.soundBtn.setAttribute('aria-pressed', String(muted));
   }
+}
+
+function clamp01(value: number): number {
+  return value < 0 ? 0 : value > 1 ? 1 : value;
 }

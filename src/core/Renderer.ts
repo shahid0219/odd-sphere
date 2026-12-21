@@ -76,7 +76,11 @@ export class Renderer {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.16;
-    renderer.shadowMap.enabled = false;
+    // Real-time shadows on capable tiers only; low/medium stay shadow-free.
+    if (opts.quality === 'high') {
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
     renderer.setClearColor(0x06050f, 1);
 
     // Restrained bloom on capable tiers only; low tier stays direct for speed.

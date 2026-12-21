@@ -4,16 +4,33 @@ import { Game } from './game/Game';
 const canvas = document.getElementById('scene');
 const app = document.getElementById('app');
 const loadingBar = document.getElementById('loading-bar');
+const loadingText = document.getElementById('loading-text');
+const loadingStep = document.getElementById('loading-step');
+const loadingPct = document.getElementById('loading-pct');
 const errorEl = document.getElementById('error');
 const errorMessage = document.getElementById('error-message');
 const loadingEl = document.getElementById('loading');
+const retryBtn = document.getElementById('btn-retry');
+
+/** Progress thresholds for the six loading chapter numbers. */
+const STEP_THRESHOLDS = [0.12, 0.3, 0.55, 0.78, 0.92, 1.01];
+
+function setLoading(progress: number, text: string): void {
+  const pct = Math.round(progress * 100);
+  if (loadingBar) loadingBar.style.width = `${pct}%`;
+  if (loadingPct) loadingPct.textContent = String(pct);
+  if (loadingText && text) loadingText.textContent = text;
+  if (loadingStep) {
+    const idx = STEP_THRESHOLDS.findIndex((t) => progress < t);
+    loadingStep.textContent = String((idx === -1 ? STEP_THRESHOLDS.length : idx) + 1).padStart(2, '0');
+  }
+}
 
 function showFatal(message: string): void {
   loadingEl?.classList.add('hidden');
   if (errorMessage) errorMessage.textContent = message;
   errorEl?.classList.remove('hidden');
-  const retry = document.getElementById('btn-retry');
-  retry?.classList.remove('hidden');
+  retryBtn?.classList.remove('hidden');
 }
 
 if (!(canvas instanceof HTMLCanvasElement) || !(app instanceof HTMLElement)) {
@@ -39,9 +56,7 @@ if (!(canvas instanceof HTMLCanvasElement) || !(app instanceof HTMLElement)) {
   };
 
   game
-    .init((progress) => {
-      if (loadingBar) loadingBar.style.width = `${Math.round(progress * 100)}%`;
-    })
+    .init((progress, text) => setLoading(progress, text))
     .then(() => {
       started = true;
     })
