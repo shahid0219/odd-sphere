@@ -78,6 +78,10 @@ export class HUD {
     return !this.voiceEl.classList.contains('hidden');
   }
 
+  get noticeVisible(): boolean {
+    return !this.noticeEl.classList.contains('hidden');
+  }
+
   /** Desktop resonance readiness: a small label and a hairline fill. */
   setDashState(unlocked: boolean, cooldown01: number, ready: boolean): void {
     const fill = Math.round(clamp01(1 - cooldown01) * 100);

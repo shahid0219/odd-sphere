@@ -1120,7 +1120,7 @@ export class Game {
     this.sky.update(dt, time, this.camera.position);
 
     const showLookHint =
-      this.state === 'playing' && !this.isTouch && this.input.canLockPointer && !this.input.isPointerLocked;
+      this.state === 'playing' && !this.isTouch && this.input.canLockPointer && !this.input.isPointerLocked && !this.hud.noticeVisible;
     if (showLookHint !== this.lookHintShown) {
       this.lookHintShown = showLookHint;
       this.hud.setLookHint(showLookHint);

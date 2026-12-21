@@ -121,11 +121,11 @@ export class Sky {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 320;
-    this.sunLight.shadow.camera.left = -42;
-    this.sunLight.shadow.camera.right = 42;
-    this.sunLight.shadow.camera.top = 42;
-    this.sunLight.shadow.camera.bottom = -42;
+    this.sunLight.shadow.camera.far = 140;
+    this.sunLight.shadow.camera.left = -30;
+    this.sunLight.shadow.camera.right = 30;
+    this.sunLight.shadow.camera.top = 30;
+    this.sunLight.shadow.camera.bottom = -30;
     this.sunLight.shadow.bias = -0.0005;
     // A cool counter-light from the far side keeps the flat faces readable.
     this.fillLight = new THREE.DirectionalLight(0x7fb6e0, 0.5);

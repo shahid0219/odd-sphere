@@ -177,7 +177,7 @@ export class Props {
       }
     }
     const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, Math.max(1, this.tuftData.length));
-    tufts.frustumCulled = false;
+    tufts.frustumCulled = true;
     this.tuftData.forEach((t, i) => {
       this.dummy.position.set(t.x, t.y, t.z);
       this.dummy.rotation.set(0, t.rot, 0);
@@ -188,6 +188,7 @@ export class Props {
     });
     tufts.count = this.tuftData.length;
     tufts.instanceMatrix.needsUpdate = true;
+    tufts.computeBoundingSphere();
     if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
     this.tufts = tufts;
     scene.add(tufts);
@@ -202,8 +203,8 @@ export class Props {
     const roundTrees = TREES.filter((t) => t.kind === 'round');
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, TREES.length);
     const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, roundTrees.length * 2);
-    trunks.frustumCulled = false;
-    canopies.frustumCulled = false;
+    trunks.frustumCulled = true;
+    canopies.frustumCulled = true;
     const tmpColor = new THREE.Color();
     let trunkIndex = 0;
     let canopyIndex = 0;
@@ -243,6 +244,7 @@ export class Props {
     }
     trunks.count = trunkIndex;
     trunks.instanceMatrix.needsUpdate = true;
+    trunks.computeBoundingSphere();
     if (trunks.instanceColor) trunks.instanceColor.needsUpdate = true;
     for (const c of canopyList) {
       this.dummy.position.set(c.x, c.y, c.z);
@@ -255,6 +257,7 @@ export class Props {
     }
     canopies.count = canopyIndex;
     canopies.instanceMatrix.needsUpdate = true;
+    canopies.computeBoundingSphere();
     if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
     scene.add(trunks, canopies);
 
@@ -275,9 +278,9 @@ export class Props {
     const stems = new THREE.InstancedMesh(stemGeo, stemMat, Math.max(1, shroomList.length));
     const cyanCaps = new THREE.InstancedMesh(capGeo, cyanMat, Math.max(1, cyanShrooms.length));
     const amberCaps = new THREE.InstancedMesh(capGeo, amberMat, Math.max(1, amberShrooms.length));
-    stems.frustumCulled = false;
-    cyanCaps.frustumCulled = false;
-    amberCaps.frustumCulled = false;
+    stems.frustumCulled = true;
+    cyanCaps.frustumCulled = true;
+    amberCaps.frustumCulled = true;
     const place = (mesh: THREE.InstancedMesh, index: number, x: number, y: number, z: number, sx: number, sy: number, sz: number): void => {
       this.dummy.position.set(x, y, z);
       this.dummy.rotation.set(0, 0, 0);
@@ -292,6 +295,9 @@ export class Props {
     cyanCaps.count = cyanShrooms.length;
     amberCaps.count = amberShrooms.length;
     stems.instanceMatrix.needsUpdate = true;
+    stems.computeBoundingSphere();
+    cyanCaps.computeBoundingSphere();
+    amberCaps.computeBoundingSphere();
     cyanCaps.instanceMatrix.needsUpdate = true;
     amberCaps.instanceMatrix.needsUpdate = true;
     scene.add(stems, cyanCaps, amberCaps);
